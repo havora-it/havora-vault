@@ -1,0 +1,19 @@
+havora-vault (0.1.0) unstable; urgency=medium
+
+  * Erste Fassung: Passwortsafe auf Basis von Vaultwarden 1.37 (Image
+    havora-vault/vaultwarden), rootless im Container
+    havora-vault-vaultwarden des Dienstnutzers hv-vault, nur auf
+    127.0.0.1:8222, öffentlich unter vault.<domain> über havora-proxy
+    (domain.hostnames.vault).
+  * Anmeldung per SSO über Authelia (OIDC-Client vault, 2FA Pflicht),
+    entschlüsselt wird mit dem Master-Passwort; ohne SSO nur mit
+    vault.password_login. Keine Selbstregistrierung, AD-Nutzer bekommen ihr
+    Konto bei der ersten Anmeldung.
+  * Admin-Seite /admin nur über WireGuard und interne Netze; ADMIN_TOKEN als
+    argon2id-Hash des Secrets vault_admin_token.
+  * SMTP-Relay aus vault.smtp oder identity.authelia.smtp; ohne Relay
+    warnen validate und status.
+  * Datasets vault/data (SQLite, 16K) und vault/files (Anhänge, Sends, 1M).
+  * CrowdSec: Journal des Containers, Hub-Collection Dominic-Wagner/vaultwarden.
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 30 Oct 2026 01:00:00 +0100

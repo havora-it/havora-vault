@@ -1,0 +1,74 @@
+# Passwortsafe (Paket havora-vault) auf Basis von Vaultwarden, kompatibel
+# mit Bitwarden-Clients: rootless im Container havora-vault-vaultwarden des
+# Dienstnutzers hv-vault, öffentlich unter vault.<domain> über havora-proxy.
+# Anmeldung per SSO (OIDC über Authelia aus havora-identity, 2FA Pflicht),
+# entschlüsselt wird mit dem Master-Passwort. Admin-Seite nur intern.
+name: vault
+package: havora-vault
+# Minimalausstattung (ADR 0024)
+tier: base
+user: hv-vault
+datasets:
+  # Home: Umgebung (vaultwarden.env), Podman-Speicher (Image)
+  - name: vault
+  # /data im Container: SQLite mit WAL, RSA-Schlüssel der Tokens, config.json
+  - name: vault/data
+    properties: {recordsize: 16K}
+  # /files im Container: Anhänge, Sends, Icon-Cache
+  - name: vault/files
+    properties: {recordsize: 1M}
+# identity: Authelia als OIDC-Provider; proxy: vault.<domain> und Weg zu
+# sso.<domain>
+requires: [host, identity, proxy]
+# vault.<domain> (öffentlich); übersteuerbar mit domain.hostnames.vault
+hostnames: [vault]
+oidc_clients:
+  # Secret oidc_vault; Redirect-URI fest in Vaultwarden
+  - id: vault
+    name: Passwortsafe
+    redirect_uris: ["https://{{ hostname('vault') }}/identity/connect/oidc-signin"]
+    scopes: [openid, profile, email]
+secrets:
+  # Token für die Admin-Seite (/admin, nur intern). Vaultwarden bekommt nur
+  # den argon2id-Hash, den Klartext liest root in
+  # /var/lib/havora/secrets/vault_admin_token
+  - {name: vault_admin_token, type: token}
+healthchecks: [havora-vault-vaultwarden]
+notices:
+  - when: "'smtp' not in config.vault and 'smtp' not in config.identity.authelia"
+    path: vault/smtp
+    message: >-
+      kein SMTP-Relay angegeben (weder vault.smtp noch identity.authelia.smtp):
+      Der Passwortsafe verschickt keine Mails (Einladungen in Organisationen,
+      Notfallzugriff, Hinweise auf neue Geräte). Relay unter
+      identity.authelia.smtp oder vault.smtp eintragen
+  - when: "config.vault.password_login"
+    path: vault/password_login
+    message: >-
+      Anmeldung am Passwortsafe auch ohne SSO erlaubt (vault.password_login):
+      E-Mail und Master-Passwort reichen, die 2FA von Authelia gilt dafür nicht
+files:
+  # Einstellungen und Secrets (SSO-Client, Hash des Admin-Tokens, SMTP) als
+  # Umgebung des Containers; Podman liest sie nur beim Start
+  - template: vaultwarden.env.j2
+    dest: "{{ home }}/vaultwarden.env"
+    mode: "0600"
+    owner: hv-vault
+    reload: [havora-vault-vaultwarden.service]
+    restart: true
+  # Adresse bei havora-proxy (Schnittstelle: README von havora-proxy),
+  # /admin nur intern
+  - template: proxy.caddy.j2
+    dest: /etc/havora/proxy.d/vault.caddy
+    check: [/usr/sbin/havora-proxy, check]
+    reload: [havora-proxy-reload.service]
+  # Fehlversuche (Admin-Token, Passwort, 2FA) aus dem Journal für die
+  # Hub-Collection Dominic-Wagner/vaultwarden (crowdsec/hub.txt); sync
+  # installiert sie und lädt die Engine neu
+  - template: acquis.yaml.j2
+    dest: /etc/crowdsec/acquis.d/havora-vault.yaml
+    when: "config.crowdsec is defined"
+    check: [crowdsec, -c, /etc/crowdsec/config.yaml, -t, -error]
+    reload: [havora-crowdsec-sync.service, crowdsec.service]
+quadlets:
+  - file: havora-vault-vaultwarden.container

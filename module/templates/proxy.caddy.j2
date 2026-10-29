@@ -1,0 +1,16 @@
+{%- set internal = [config.access.wireguard.address | network] + config.access.internal_networks + ["127.0.0.0/8", "::1"] -%}
+# Von havora verwaltet (Modul vault) – nicht von Hand ändern.
+# Passwortsafe öffentlich; die Admin-Seite /admin nur über WireGuard,
+# access.internal_networks und vom Server selbst (wie havora-internal).
+{{ hostname('vault') }} {
+	import havora-public
+	@vault_admin path /admin /admin/*
+	handle @vault_admin {
+		@vault_external not remote_ip {{ internal | join(" ") }}
+		error @vault_external "nur intern erreichbar" 403
+		reverse_proxy 127.0.0.1:8222
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8222
+	}
+}

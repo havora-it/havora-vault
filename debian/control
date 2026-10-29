@@ -1,0 +1,23 @@
+Source: havora-vault
+Section: admin
+Priority: optional
+Maintainer: Thorsten Spille <thorsten.spille@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://code.bashclub.org/freehold-office/freehold-vault
+Vcs-Git: https://code.bashclub.org/freehold-office/freehold-vault.git
+Vcs-Browser: https://code.bashclub.org/freehold-office/freehold-vault
+Rules-Requires-Root: no
+
+Package: havora-vault
+Architecture: all
+Depends: havora-core (>= 0.8.1), havora-host (>= 0.5.0), podman, python3-argon2, ${misc:Depends}
+Description: Havora Workspace – Passwortsafe (Vaultwarden)
+ Passwortsafe auf Basis von Vaultwarden, kompatibel mit Bitwarden-Clients
+ (Browser, Desktop, Apps), rootless im Container des Dienstnutzers
+ hv-vault unter vault.<domain>.
+ .
+ Modul vault für havora: Anmeldung per SSO über Authelia (havora-identity,
+ 2FA Pflicht) mit Master-Passwort, keine Selbstregistrierung, Admin-Seite
+ nur intern, SMTP-Relay aus der Antwortdatei, SQLite auf eigenem Dataset,
+ Erkennung von Fehlversuchen für CrowdSec.

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "vault": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Passwortsafe havora-vault auf Basis von Vaultwarden (kompatibel mit Bitwarden-Clients) unter vault.<domain.primary> (Adresse übersteuerbar mit domain.hostnames.vault). Anmeldung per SSO über Authelia (2FA Pflicht), entschlüsselt wird mit dem Master-Passwort. Konten entstehen bei der ersten Anmeldung eines AD-Nutzers; Selbstregistrierung ist aus. Admin-Seite /admin nur über WireGuard und interne Netze, Token in /var/lib/havora/secrets/vault_admin_token.",
+      "properties": {
+        "password_login": {
+          "type": "boolean",
+          "default": false,
+          "description": "true: Anmeldung auch mit E-Mail und Master-Passwort ohne SSO (dann ohne die 2FA von Authelia; validate und status warnen). Standard false: nur über SSO."
+        },
+        "smtp": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "host",
+            "sender"
+          ],
+          "description": "SMTP-Relay für Mails des Passwortsafes (Einladungen, Notfallzugriff, Hinweise auf neue Geräte). Fehlt es, nimmt havora-vault das Relay aus identity.authelia.smtp (Absender dann \"Passwortsafe <Adresse von dort>\"); fehlen beide, verschickt der Passwortsafe keine Mails (validate und status warnen).",
+          "properties": {
+            "host": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9.:-]+$",
+              "description": "Name oder IP-Adresse des Relays"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "description": "Standard: 587 (starttls), 465 (tls), 25 (none)"
+            },
+            "encryption": {
+              "enum": [
+                "starttls",
+                "tls",
+                "none"
+              ],
+              "default": "starttls",
+              "description": "starttls (Submission), tls (SMTPS) oder none (nur für ein Relay im internen Netz)"
+            },
+            "username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "password": {
+              "type": "string",
+              "pattern": "^secret:[a-z0-9_]+$",
+              "description": "Verweis auf secrets.yaml, z. B. secret:smtp_password"
+            },
+            "sender": {
+              "type": "string",
+              "minLength": 3,
+              "description": "Absender, z. B. \"Passwortsafe <vault@example.org>\""
+            }
+          }
+        },
+        "log_level": {
+          "enum": [
+            "error",
+            "warn",
+            "info",
+            "debug"
+          ],
+          "default": "info"
+        }
+      }
+    }
+  }
+}

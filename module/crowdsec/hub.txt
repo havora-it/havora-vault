@@ -1,0 +1,5 @@
+# Hub-Einträge des Moduls (havora-crowdsec sync installiert fehlende):
+# <typ> <name>, typ: collections | parsers | scenarios | postoverflows | contexts
+# Parser Dominic-Wagner/vaultwarden-logs, Szenarien vaultwarden-bf und
+# vaultwarden-bf_user-enum
+collections Dominic-Wagner/vaultwarden

@@ -1,0 +1,12 @@
+# Von havora verwaltet (Modul vault) – nicht von Hand ändern.
+# Log des Passwortsafes (Journal, LogDriver=journald) für die Collection
+# Dominic-Wagner/vaultwarden: fehlgeschlagene Anmeldungen, Admin-Token und
+# 2FA mit der Adresse des Clients. Der Container läuft beim Dienstnutzer
+# hv-vault; die Engine liest als root alle Journale. Typ syslog: Der Parser
+# zerlegt die Zeile in Programm (Tag vaultwarden, LogOpt im Quadlet) und
+# Nachricht.
+source: journalctl
+journalctl_filter:
+  - CONTAINER_NAME=havora-vault-vaultwarden
+labels:
+  type: syslog

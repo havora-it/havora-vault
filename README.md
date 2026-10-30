@@ -1,0 +1,107 @@
+# havora-vault
+
+Repo `freehold-vault` (interner Codename, siehe `freehold-docs/architektur/repos.md`).
+
+Passwortsafe von Havora Workspace, Modul `vault` für `havora` (Minimalausstattung, ADR 0024). Grundlage ist Vaultwarden (Image `havora-vault/vaultwarden` aus `freehold-images`), kompatibel mit Bitwarden-Clients (Browser-Erweiterung, Desktop, Apps). „Bitwarden“ ist eine Marke von Bitwarden Inc.; havora-vault ist weder von Bitwarden noch von den Vaultwarden-Autoren.
+
+Stand 0.1.0:
+- Vaultwarden läuft rootless im Container `havora-vault-vaultwarden` des Dienstnutzers `hv-vault`, nur auf `127.0.0.1:8222`.
+- Öffentlich unter `vault.<domain>` über havora-proxy; die Admin-Seite `/admin` nur über WireGuard, `access.internal_networks` und vom Server selbst.
+- Anmeldung per SSO über Authelia (havora-identity, 2FA Pflicht), entschlüsselt wird mit dem Master-Passwort.
+- Keine Selbstregistrierung: AD-Nutzer bekommen ihr Konto bei der ersten Anmeldung per SSO.
+- SMTP-Relay aus der Antwortdatei, SQLite auf eigenem Dataset, Fehlversuche für CrowdSec.
+
+## Was `havora apply` einrichtet
+
+| Was | Wo |
+|---|---|
+| Home von `hv-vault`: Umgebung, Podman-Speicher | `<pool>/hv/vault` → `/srv/hv/vault` |
+| SQLite (WAL), RSA-Schlüssel der Tokens, `config.json` | `<pool>/hv/vault/data` (recordsize 16K) → `/data` im Container |
+| Anhänge, Sends, Icon-Cache | `<pool>/hv/vault/files` (recordsize 1M) → `/files` |
+| Einstellungen und Secrets als Umgebung (`apply -n` zeigt sie ohne Diff) | `/srv/hv/vault/vaultwarden.env` (0600 `hv-vault`) |
+| Quadlet | `/etc/containers/systemd/users/<UID>/havora-vault-vaultwarden.container` |
+| Route bei havora-proxy | `/etc/havora/proxy.d/vault.caddy` |
+| OIDC-Client `vault` bei Authelia (Secret `oidc_vault`, Redirect `https://vault.<domain>/identity/connect/oidc-signin`, PKCE S256) | Konfiguration von havora-identity |
+| Admin-Token (Secret `vault_admin_token`; Vaultwarden bekommt nur den argon2id-Hash) | `/var/lib/havora/secrets/vault_admin_token` |
+| CrowdSec: Journal des Containers (Kennung `vaultwarden`), Hub-Collection `Dominic-Wagner/vaultwarden` | `/etc/crowdsec/acquis.d/havora-vault.yaml`, `module/crowdsec/hub.txt` |
+
+**Container:**
+- Image `registry.havora-it.de/havora-vault/vaultwarden:1.37` (Debian-Variante), `AutoUpdate=registry`.
+- Abgesichert mit `ReadOnly=true`, `NoNewPrivileges`, `DropCapability=all`; Grenzen `MemoryHigh=192M`, `MemoryMax=256M` (die Prüfung des Admin-Tokens braucht 64 MiB).
+- Healthcheck `curl …/alive` mit `Notify=healthy`, `HealthOnFailure=kill`, `Restart=on-failure`, `RestartSec=10s`.
+- **Weg zu Authelia:** Vaultwarden holt die OIDC-Konfiguration unter `https://sso.<domain>`. Über die öffentliche Adresse ginge das nicht, pasta gibt sie dem Container selbst. Deshalb `Network=pasta:--map-host-loopback,169.254.1.3` und `AddHost=sso.<domain>:169.254.1.3`: Der Container erreicht 127.0.0.1 des Hosts, nftables leitet 443 auf Caddy um.
+- **Zertifikate:** Der Container nutzt `/etc/ssl/certs/ca-certificates.crt` des Hosts (Debian-Paket `ca-certificates`, eigene Wurzeln über `/usr/local/share/ca-certificates` und `update-ca-certificates`).
+- Logs ins Journal (`LogDriver=journald`, `LogOpt=tag=vaultwarden`), Zeitstempel mit Zeitzone für den CrowdSec-Parser.
+
+## Antwortdatei
+
+```yaml
+domain:
+  primary: muster-stb.de
+  hostnames: {vault: tresor}       # optional: Adresse überschreiben (Standard vault)
+vault:
+  password_login: false            # Standard: nur SSO; true erlaubt E-Mail + Master-Passwort ohne 2FA (Hinweis)
+  log_level: info                  # error | warn | info | debug
+  smtp:                            # optional; fehlt es, gilt identity.authelia.smtp
+    host: smtp.example.net
+    port: 587
+    encryption: starttls           # starttls | tls | none
+    username: vault@muster-stb.de
+    password: secret:vault_smtp    # Verweis auf secrets.yaml
+    sender: "Passwortsafe <vault@muster-stb.de>"
+```
+
+- **SMTP:** Ohne `vault.smtp` nimmt havora-vault das Relay aus `identity.authelia.smtp` mit dem Absender „Passwortsafe <Adresse von dort>“. Fehlen beide, verschickt der Passwortsafe keine Mails (Einladungen, Notfallzugriff, Hinweise auf neue Geräte); `validate`, `apply` und `status` warnen.
+- **Werte mit Zeilenumbruch** (Nutzer, Passwort, Absender) brechen `apply` ab, sie könnten sonst Einstellungen in der Umgebung überschreiben.
+
+## Anmeldung und Konten
+
+| Einstellung | Wert | Wirkung |
+|---|---|---|
+| `SSO_ENABLED`, `SSO_ONLY` | `true`, `true` (bzw. `false` mit `vault.password_login`) | nur über Authelia, also mit 2FA; das Master-Passwort entschlüsselt den Tresor im Client |
+| `SIGNUPS_ALLOWED` | `false` | keine Selbstregistrierung (`/identity/accounts/register/…` wird abgewiesen) |
+| `SSO_SIGNUPS_ALLOWED` | `true` | wer sich bei Authelia anmelden darf (AD-Nutzer), bekommt bei der ersten Anmeldung ein Konto und legt sein Master-Passwort fest (mindestens 12 Zeichen, Stärke 3) |
+| `SSO_SIGNUPS_MATCH_EMAIL` | `true` | ein vorhandenes Konto mit derselben Adresse wird verknüpft (Authelia meldet die AD-Adresse als bestätigt) |
+| `SSO_AUTH_ONLY_NOT_SESSION` | `true` | SSO nur für die Anmeldung; die Sitzung führt Vaultwarden. Sonst endete sie mit dem Access-Token von Authelia nach einer Stunde, auch in den Apps. Ein gesperrtes AD-Konto kann sich nicht neu anmelden, laufende Sitzungen beendet die Admin-Seite (Nutzer → Sitzungen beenden). |
+| `PASSWORD_HINTS_ALLOWED` | `false` | keine Passwort-Hinweise |
+| `IP_HEADER` | `X-Forwarded-For` | echte Adresse des Clients (für Sperren und CrowdSec), nur von nicht öffentlichen Adressen angenommen |
+
+Push-Benachrichtigungen an die Apps (über einen Dienst von Bitwarden) sind aus; die Apps synchronisieren beim Öffnen. Die Website-Icons lädt Vaultwarden selbst (`ICON_SERVICE=internal`).
+
+**Admin-Seite:** `https://vault.<domain>/admin` über WireGuard bzw. aus dem Firmennetz, Token: `cat /var/lib/havora/secrets/vault_admin_token` (als root). Einstellungen, die dort gespeichert werden, landen in `/srv/hv/vault/data/config.json` und gehen der Antwortdatei vor; Einstellungen besser über die Antwortdatei ändern.
+
+## CrowdSec
+
+Der Parser `Dominic-Wagner/vaultwarden-logs` erkennt falsche Admin-Token, Passwörter (nur mit `vault.password_login`) und 2FA-Codes mit der Adresse des Clients, die Szenarien `vaultwarden-bf` und `vaultwarden-bf_user-enum` sperren nach fünf Versuchen in der Minute. Fehlversuche bei der SSO-Anmeldung zählt Authelia (eigene Sperre). Ein falsches Master-Passwort fällt nur im Client auf, der Server sieht es nicht.
+
+## Bauen und testen
+
+```
+tests/run-in-container.sh                 # SUITE=trixie (Standard)
+python3 tests/render.py <arbeitsbereich> <ausgabe>   # gegen das echte havora-core, identity, proxy, crowdsec
+python3 ../freehold-ci/lint/quadlet-lint.py --dryrun module/quadlet
+```
+
+**`tests/ci.sh`** (auch in der Forgejo-CI): Lint (shellcheck, pyflakes3, gitleaks), pytest (Modulvertrag, Schema, Umgebung, SMTP-Varianten, Route, Quadlet-Regeln), Paketbau, lintian, Installationstest. Danach folgt der Quadlet-Lint aus freehold-ci.
+
+### E2E auf der VM
+
+```
+tests/vm/eingabe.sh <arbeitsbereich> <eingabe>   # lokal: Pakete bauen (core, firewall, crowdsec, proxy, identity, vault), Testdateien
+tests/vm/run-e2e.sh <eingabe> [--keep]           # auf dem Proxmox der Sandbox, VM 9270 (10.91.0.170)
+```
+
+Aufbau wie bei havora-proxy (Pebble als ACME-CA, Knot für DNS-01, Namespace `extern` mit 192.0.2.7 als öffentlicher Client) und havora-identity (Test-SMTP auf `10.77.0.1:1025`, AD-Nutzer mit TOTP). Prüfungen:
+
+- `apply`, Idempotenz, Container healthy, `havora status` ohne Warnung, Port nur auf 127.0.0.1.
+- Anmeldung per SSO durch den Proxy aus dem Namespace `extern`: Authelia mit Passwort und TOTP, Zustimmung, Konto mit Master-Passwort einrichten (Schlüssel wie ein Client), zweite Anmeldung liefert den verschlüsselten Schlüssel, der sich nur mit dem Master-Passwort öffnen lässt.
+- Registrierung und Anmeldung mit Passwort abgewiesen, `/admin` von außen 403, intern Anmeldung mit dem Token, Test-Mail über das Relay.
+- CrowdSec: Collection installiert, falsche Admin-Token geparst (mit der Adresse des Clients).
+- Neustart: Entsperren über Tang, healthy, Anmeldung per SSO weiter möglich (SQLite erhalten).
+
+## Offen
+
+- **Datenbank:** SQLite, solange es kein gemeinsames PostgreSQL gibt (`havora-db` noch nicht gebaut). Umzug auf PostgreSQL später per `vaultwarden` Export/Import bzw. pgloader.
+- **Push an die Apps** braucht den Relay-Dienst von Bitwarden (Installations-ID); bewusst aus.
+
+Lizenz: AGPL-3.0-or-later.

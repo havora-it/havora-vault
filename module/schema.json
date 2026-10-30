@@ -18,7 +18,7 @@
             "host",
             "sender"
           ],
-          "description": "SMTP-Relay für Mails des Passwortsafes (Einladungen, Notfallzugriff, Hinweise auf neue Geräte). Fehlt es, nimmt havora-vault das Relay aus identity.authelia.smtp (Absender dann \"Passwortsafe <Adresse von dort>\"); fehlen beide, verschickt der Passwortsafe keine Mails (validate und status warnen).",
+          "description": "Veraltet (ab havora-vault 0.3.0): stattdessen der gemeinsame Abschnitt smtp auf oberster Ebene, eigener Absender unter smtp.senders.vault. Gilt in der Übergangszeit weiter und hat Vorrang vor smtp (validate und status warnen). SMTP-Relay für Mails des Passwortsafes (Einladungen, Notfallzugriff, Hinweise auf neue Geräte).",
           "properties": {
             "host": {
               "type": "string",

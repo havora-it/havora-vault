@@ -26,7 +26,7 @@ import yaml  # noqa: E402
 from havora import secretgen  # noqa: E402
 from havora.check import active_modules, check  # noqa: E402
 from havora.modules import load_modules  # noqa: E402
-from havora.plan import oidc_clients  # noqa: E402
+from havora.plan import ldap_accounts, oidc_clients  # noqa: E402
 from havora.render import Renderer  # noqa: E402
 from havora.schema import compose  # noqa: E402
 from havora.secretstore import SecretStore  # noqa: E402
@@ -61,7 +61,8 @@ for module in active.values():
 out.mkdir(parents=True, exist_ok=True)
 for name in ("vault", "identity"):
     module = modules[name]
-    renderer = Renderer(module, result.config, FACTS, store, clients)
+    renderer = Renderer(module, result.config, FACTS, store, clients,
+                        ldap_accounts(active, result.config, FACTS, store))
     for entry in module.meta["files"]:
         if "when" in entry and not renderer.condition(entry["when"]):
             continue

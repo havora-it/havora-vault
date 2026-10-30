@@ -270,7 +270,7 @@ def step_sso(user="e2e-bert"):
             "key": enc_string(enc_key, mac_key, user_key),
             "keys": {"publicKey": base64.b64encode(public).decode(),
                      "encryptedPrivateKey": enc_string(user_key[:32], user_key[32:], private)},
-            "kdf": 0, "kdfIterations": KDF_ITERATIONS, "orgIdentifier": ""}
+            "kdf": 0, "kdfIterations": KDF_ITERATIONS}
     status, _, data = browser.request("POST", f"https://{host('vault')}/api/accounts/set-password", body,
                                       {"Authorization": f"Bearer {tokens['access_token']}"})
     if status != 200:

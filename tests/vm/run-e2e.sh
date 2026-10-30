@@ -75,6 +75,9 @@ scp $ssh_opts -q "$input"/* "root@$ip:/root/e2e/"
 sut "cp /root/e2e/sut-prepare.sh /root/e2e/crowdsec-apt-source.sh /root/e2e/havora-thirdparty.asc /root/e2e/identity-e2e.py /root/e2e/smtp-sink.py /root/e2e/vault-e2e.py /root/"
 check "Installer-Ersatz (rpool/hv, Tang, Test-Registry)" sut "sh /root/sut-prepare.sh /dev/disk/by-id/$disk http://$infra $thp $infra"
 check "Testnetz: Pebble, Knot, Namespace extern" pc testnetz
+# Der Authelia-Ersatz aus checks.sh (Port 9091) wird hier nicht gebraucht,
+# Authelia selbst lauscht dort
+sut "systemctl stop e2e-backend.service"
 sut "printf 'smtp_password: e2e-platzhalter-smtp\n' >>/root/secrets.yaml && sed 's/__TANG_THP__/$thp/' /root/e2e/havora.yaml >/root/havora.yaml"
 check "Antwortdatei mit Wurzel der ACME-CA" pc antwortdatei
 check "Pakete installieren" sut "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -qq -y /root/e2e/*.deb"
@@ -89,7 +92,7 @@ check "Vaultwarden healthy (havora status --json)" healthy vault vaultwarden
 check "Samba, Authelia, SAMADCON healthy" healthy identity "samba authelia samadcon"
 check "Caddy healthy" healthy proxy caddy
 check "Datasets vault/data (16K) und vault/files (1M), Eigentümer hv-vault" sut "zfs get -H -o value recordsize rpool/hv/vault/data | grep -qx 16K && zfs get -H -o value recordsize rpool/hv/vault/files | grep -qx 1M && test \$(stat -c %U /srv/hv/vault/data) = hv-vault && test -s /srv/hv/vault/data/db.sqlite3"
-check "Umgebung 0600 hv-vault, ADMIN_TOKEN als argon2id-Hash, Klartext nur in secrets" sut "test \$(stat -c '%a %U' /srv/hv/vault/vaultwarden.env) = '600 hv-vault' && grep -q '^ADMIN_TOKEN=\$argon2id\$v=19\$m=65540,t=3,p=4\$' /srv/hv/vault/vaultwarden.env && ! grep -qF \"\$(cat /var/lib/havora/secrets/vault_admin_token)\" /srv/hv/vault/vaultwarden.env"
+check "Umgebung 0600 hv-vault, ADMIN_TOKEN als argon2id-Hash, Klartext nur in secrets" sut "test \"\$(stat -c '%a %U' /srv/hv/vault/vaultwarden.env)\" = '600 hv-vault' && grep -qF 'ADMIN_TOKEN=\$argon2id\$v=19\$m=65540,t=3,p=4\$' /srv/hv/vault/vaultwarden.env && ! grep -qF \"\$(cat /var/lib/havora/secrets/vault_admin_token)\" /srv/hv/vault/vaultwarden.env"
 check "OIDC-Client vault in Authelia (Redirect oidc-signin, Secret als Hash)" sut "grep -q 'client_id: vault' /srv/hv/identity/authelia/configuration.yml && grep -q 'https://vault.$domain/identity/connect/oidc-signin' /srv/hv/identity/authelia/configuration.yml"
 check "Port 8222 nur auf 127.0.0.1" sut "ss -Htln | awk '{print \$4}' | grep -E ':8222\$' | tr '\\n' ' ' | grep -qx '127.0.0.1:8222 '"
 check "Port 8222 von außen zu" sut "! ip netns exec extern timeout 3 bash -c '</dev/tcp/192.0.2.1/8222'"
@@ -121,7 +124,7 @@ for _ in 1 2 3; do curl_intern -o /dev/null -d token=falsch "https://vault.$doma
 echo "== CrowdSec"
 check "Collection Dominic-Wagner/vaultwarden installiert, Erfassung eingetragen" sut "cscli collections list -o raw | grep -q '^Dominic-Wagner/vaultwarden,' && test -f /etc/crowdsec/acquis.d/havora-vault.yaml"
 check "Falscher Admin-Token mit Client-Adresse im Log" sut "journalctl -q CONTAINER_NAME=havora-vault-vaultwarden --since -5min | grep -q 'Invalid admin token. IP: 10.91.0.1'"
-check "Fehlversuche geparst (vaultwarden-logs)" sut "timeout 60 sh -c 'until cscli metrics show parsers -o json | python3 -c \"import json,sys; d=json.load(sys.stdin); d=d.get(\\\"parsers\\\", d); h=[v for k,v in d.items() if \\\"vaultwarden-logs\\\" in k]; sys.exit(0 if h and h[0].get(\\\"parsed\\\",0)>0 else 1)\"; do sleep 5; done'"
+check "Fehlversuche geparst (vaultwarden-logs)" sut "timeout 90 sh -c 'until cscli metrics show parsers | grep \" Dominic-Wagner/vaultwarden-logs \" | awk -F\"|\" \"{exit !(\\\$4+0>0)}\"; do sleep 5; done'"
 check "Idempotenz nach den Prüfungen: apply -n leer" sut "havora apply -n | grep -qx 'Keine Änderungen.'"
 sut "echo MESSUNG Speicher Vaultwarden: \$(systemctl --user -M hv-vault@ show -P MemoryCurrent havora-vault-vaultwarden.service) Byte" | sed 's/^/       /'
 

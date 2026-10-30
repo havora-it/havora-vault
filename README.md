@@ -74,6 +74,15 @@ Push-Benachrichtigungen an die Apps (über einen Dienst von Bitwarden) sind aus;
 
 Der Parser `Dominic-Wagner/vaultwarden-logs` erkennt falsche Admin-Token, Passwörter (nur mit `vault.password_login`) und 2FA-Codes mit der Adresse des Clients, die Szenarien `vaultwarden-bf` und `vaultwarden-bf_user-enum` sperren nach fünf Versuchen in der Minute. Fehlversuche bei der SSO-Anmeldung zählt Authelia (eigene Sperre). Ein falsches Master-Passwort fällt nur im Client auf, der Server sieht es nicht.
 
+## Status
+
+`havora status` (`--checkmk`, `--json`, Tabelle) zeigt über `status_checks` (havora-core ab 0.10.0) zwei Dienste aus `module/bin/status` (nur lesend, als root):
+
+- **Havora Passwortsafe:** CRIT, wenn der Container nicht aktiv ist (`systemctl --user -M hv-vault@`), `http://127.0.0.1:8222/alive` nicht antwortet oder SSO aus ist (`SSO_ENABLED` in `vaultwarden.env`, von `config.json` überstimmt). Sonst OK mit der Anmeldeart (nur SSO bzw. SSO und Master-Passwort).
+- **Havora Passwortsafe Einstellungen:** WARN, sobald die Admin-Seite `/srv/hv/vault/data/config.json` gespeichert hat; die Datei geht der Antwortdatei vor. Der Text nennt die abweichenden Einstellungen (nur Namen, keine Werte). Abhilfe: Einstellungen in die Antwortdatei übernehmen, Datei löschen, Container neu starten.
+
+Ein Alter der Sicherung gibt es nicht: Das Modul sichert die SQLite nicht selbst, das übernehmen Snapshots und Replikation von `<pool>/hv/vault/data`.
+
 ## Bauen und testen
 
 ```
@@ -88,7 +97,7 @@ python3 ../freehold-ci/lint/quadlet-lint.py --dryrun module/quadlet
 
 ```
 tests/vm/eingabe.sh <arbeitsbereich> <eingabe>   # lokal: Pakete bauen (core, firewall, crowdsec, proxy, identity, vault), Testdateien
-tests/vm/run-e2e.sh <eingabe> [--keep]           # auf dem Proxmox der Sandbox, VM 9270 (10.91.0.170)
+tests/vm/run-e2e.sh <eingabe> [--keep]           # auf dem Proxmox der Sandbox, VM 9270 (10.91.0.170; VMID, IP, MAC übersteuerbar)
 ```
 
 Aufbau wie bei havora-proxy (Pebble als ACME-CA, Knot für DNS-01, Namespace `extern` mit 192.0.2.7 als öffentlicher Client) und havora-identity (Test-SMTP auf `10.77.0.1:1025`, AD-Nutzer mit TOTP). Prüfungen:
@@ -96,7 +105,8 @@ Aufbau wie bei havora-proxy (Pebble als ACME-CA, Knot für DNS-01, Namespace `ex
 - `apply`, Idempotenz, Container healthy, `havora status` ohne Warnung, Port nur auf 127.0.0.1.
 - Anmeldung per SSO durch den Proxy aus dem Namespace `extern`: Authelia mit Passwort und TOTP, Zustimmung, Konto mit Master-Passwort einrichten (Schlüssel wie ein Client), zweite Anmeldung liefert den verschlüsselten Schlüssel, der sich nur mit dem Master-Passwort öffnen lässt.
 - Registrierung und Anmeldung mit Passwort abgewiesen, `/admin` von außen 403, intern Anmeldung mit dem Token, Test-Mail über das Relay.
-- CrowdSec: Collection installiert, falsche Admin-Token geparst (mit der Adresse des Clients).
+- Status: beide Dienste OK; eine `config.json` ergibt WARN „Passwortsafe Einstellungen“.
+- CrowdSec: Collection installiert, falsche Admin-Token geparst (mit der Adresse des Clients); zehn falsche Admin-Token mit `X-Forwarded-For: 192.0.2.99` führen zu einer Sperre dieser Adresse.
 - Neustart: Entsperren über Tang, healthy, Anmeldung per SSO weiter möglich (SQLite erhalten).
 
 ## Offen

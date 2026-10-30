@@ -34,6 +34,11 @@ secrets:
   # /var/lib/havora/secrets/vault_admin_token
   - {name: vault_admin_token, type: token}
 healthchecks: [havora-vault-vaultwarden]
+# Eigene Dienste in havora status (--checkmk, --json, havora-core ab 0.10.0):
+# Passwortsafe (Container, /alive, SSO) und Passwortsafe Einstellungen
+# (WARN bei config.json der Admin-Seite)
+status_checks:
+  - run: bin/status
 notices:
   - when: "'smtp' not in config.vault and 'smtp' not in config.identity.authelia"
     path: vault/smtp

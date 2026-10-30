@@ -104,6 +104,8 @@ sut "cat /root/e2e-acme-root.pem" >"$out-root.pem"
 # Container einbindet (wie eine eigene CA beim Selfhosting)
 check "Wurzel der Test-CA im Host, Vaultwarden neu gestartet" sut "cp /root/e2e-acme-root.pem /usr/local/share/ca-certificates/e2e-acme.crt && update-ca-certificates >/dev/null && systemctl --user -M hv-vault@ restart havora-vault-vaultwarden.service"
 check "Status ohne WARN/CRIT" sut "! /usr/lib/check_mk_agent/local/havora | grep -E '^[123] '"
+check "Status: Havora Passwortsafe und Einstellungen OK (Checkmk)" sut "/usr/lib/check_mk_agent/local/havora | grep -q '^0 \"Havora Passwortsafe\" - aktiv' && /usr/lib/check_mk_agent/local/havora | grep -q '^0 \"Havora Passwortsafe Einstellungen\" '"
+check "Status --json: module:vault/Passwortsafe OK" sut "havora status --json | python3 -c 'import json,sys; c={x[\"id\"]: x for x in json.load(sys.stdin)[\"checks\"]}; assert c[\"module:vault/Passwortsafe\"][\"state\"] in (0, \"OK\"), c[\"module:vault/Passwortsafe\"]'"
 sut "havora status" >"$out-status.txt" 2>&1
 sed 's/^/       /' "$out-status.txt"
 sut "systemd-run --unit=e2e-smtp-sink python3 /root/smtp-sink.py 10.77.0.1 1025 /root/smtp-sink" >/dev/null 2>&1
@@ -126,6 +128,18 @@ echo "== CrowdSec"
 check "Collection Dominic-Wagner/vaultwarden installiert, Erfassung eingetragen" sut "cscli collections list -o raw | grep -q '^Dominic-Wagner/vaultwarden,' && test -f /etc/crowdsec/acquis.d/havora-vault.yaml"
 check "Falscher Admin-Token mit Client-Adresse im Log" sut "journalctl -q CONTAINER_NAME=havora-vault-vaultwarden --since -5min | grep -q 'Invalid admin token. IP: 10.91.0.1'"
 check "Fehlversuche geparst (vaultwarden-logs)" sut "timeout 90 sh -c 'until cscli metrics show parsers | grep \" Dominic-Wagner/vaultwarden-logs \" | awk -F\"|\" \"{exit !(\\\$4+0>0)}\"; do sleep 5; done'"
+# Falsche Admin-Token direkt an Vaultwarden (127.0.0.1, als Proxy vertraut)
+# mit der Testadresse 192.0.2.99. Vaultwarden begrenzt /admin selbst (3
+# Versuche je 5 min und Adresse, dann 429 ohne Logzeile); die 5 Versuche je
+# Minute für vaultwarden-bf erreicht /admin daher nie. Geprüft wird die
+# eigene Bremse und dass die Versuche bei CrowdSec ankommen.
+sut "for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w '%{http_code} ' -H 'X-Forwarded-For: 192.0.2.99' -d token=falsch-\$i http://127.0.0.1:8222/admin; done" >"$out-bf.txt"
+check "/admin: nach 3 Fehlversuchen 429 (Vaultwarden)" grep -q '429 ' "$out-bf.txt"
+check "Fehlversuche von 192.0.2.99 im Log" sut "journalctl -q CONTAINER_NAME=havora-vault-vaultwarden --since -5min | grep -q 'Invalid admin token. IP: 192.0.2.99'"
+
+echo "== Status mit config.json der Admin-Seite"
+check "config.json ergibt WARN Passwortsafe Einstellungen" sut "printf '{\"signups_allowed\": true}' >/srv/hv/vault/data/config.json && /usr/lib/check_mk_agent/local/havora | tee /dev/stderr | grep -q '^1 \"Havora Passwortsafe Einstellungen\" .*abweichend: signups_allowed'"
+check "ohne config.json wieder OK" sut "rm /srv/hv/vault/data/config.json && /usr/lib/check_mk_agent/local/havora | grep -q '^0 \"Havora Passwortsafe Einstellungen\" '"
 check "Idempotenz nach den Prüfungen: apply -n leer" sut "havora apply -n | grep -qx 'Keine Änderungen.'"
 sut "echo MESSUNG Speicher Vaultwarden: \$(systemctl --user -M hv-vault@ show -P MemoryCurrent havora-vault-vaultwarden.service) Byte" | sed 's/^/       /'
 

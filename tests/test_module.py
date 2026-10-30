@@ -103,9 +103,9 @@ def test_module_contract():
 
 
 def test_module_yaml_against_core_schema_shape():
-    """Felder wie in schema/module.schema.json von havora-core 0.8 (ohne das private Repo)."""
+    """Felder wie in schema/module.schema.json von havora-core 0.10 (ohne das private Repo)."""
     allowed = {"name", "package", "tier", "user", "subids", "datasets", "requires", "publish", "hostnames",
-               "oidc_clients", "databases", "secrets", "healthchecks", "notices", "files", "quadlets", "enable"}
+               "oidc_clients", "databases", "secrets", "healthchecks", "notices", "files", "quadlets", "enable", "status_checks"}
     assert set(META) <= allowed
     for notice in META["notices"]:
         assert set(notice) == {"when", "path", "message"} and re.fullmatch(r"[a-z0-9_/-]+", notice["path"])
@@ -288,4 +288,95 @@ def test_package_install_paths():
     install = (ROOT / "debian" / "havora-vault.install").read_text().split()
     assert install == ["module/*", "usr/share/havora/modules/vault"]
     control = (ROOT / "debian" / "control").read_text()
-    assert "python3-argon2" in control and "havora-core (>= 0.8.1)" in control
+    assert "python3-argon2" in control and "havora-core (>= 0.10.0)" in control
+
+
+# --- havora status (module.yaml: status_checks) -------------------------------
+
+STATUS = MODULE / "bin" / "status"
+
+
+def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=None, unit="active", alive=True):
+    import http.server
+    import os
+    import subprocess
+    import threading
+    home = tmp_path / "home"
+    (home / "data").mkdir(parents=True)
+    if env_text is not None:
+        (home / "vaultwarden.env").write_text(env_text)
+    if config is not None:
+        (home / "data" / "config.json").write_text(config if isinstance(config, str) else json.dumps(config))
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/alive" else 404)
+            self.end_headers()
+            self.wfile.write(b'"2026-10-30T12:00:00Z"')
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    if alive:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    else:
+        server.server_close()
+    try:
+        env = dict(os.environ, HAVORA_HOME=str(home), HAVORA_MODULE="vault",
+                   HAVORA_VAULT_URL=f"http://127.0.0.1:{port}", HAVORA_VAULT_UNIT_STATE=unit)
+        done = subprocess.run([str(STATUS)], capture_output=True, text=True, env=env, timeout=30)
+    finally:
+        if alive:
+            server.shutdown()
+            server.server_close()
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.splitlines()
+    # Format von havora-core (MODULE_LINE): <zustand> "<name>" <metriken> <text>
+    assert len(lines) == 2
+    for text in lines:
+        assert re.match(r'^[0-3] "[^"]+" - \S', text), text
+    return {re.match(r'^\d "([^"]+)"', t)[1]: (int(t[0]), t) for t in lines}
+
+
+def test_status_checks():
+    assert META["status_checks"] == [{"run": "bin/status"}]
+    assert STATUS.stat().st_mode & 0o111
+    assert "havora-core (>= 0.10.0)" in (ROOT / "debian" / "control").read_text()
+
+
+def test_status_ok(tmp_path):
+    result = run_status(tmp_path)
+    assert result["Passwortsafe"][0] == 0
+    assert "nur SSO" in result["Passwortsafe"][1]
+    assert result["Passwortsafe Einstellungen"][0] == 0
+
+
+def test_status_container_down(tmp_path):
+    result = run_status(tmp_path, unit="failed", alive=False)
+    state, text = result["Passwortsafe"]
+    assert state == 2 and "Container failed" in text and "/alive nicht erreichbar" in text
+
+
+def test_status_sso_off(tmp_path):
+    assert run_status(tmp_path, env_text="SSO_ENABLED=false\n")["Passwortsafe"][0] == 2
+    # config.json der Admin-Seite überstimmt die Umgebung
+    result = run_status(tmp_path / "b", config={"sso_enabled": False})
+    assert result["Passwortsafe"][0] == 2 and "SSO abgeschaltet" in result["Passwortsafe"][1]
+
+
+def test_status_config_json_warn(tmp_path):
+    result = run_status(tmp_path, env_text="SSO_ENABLED=true\nSIGNUPS_ALLOWED=false\nSMTP_PASSWORD=geheim\n",
+                        config={"signups_allowed": True, "sso_enabled": True, "smtp_password": "anders"})
+    state, text = result["Passwortsafe Einstellungen"]
+    assert state == 1
+    assert "abweichend: signups_allowed, smtp_password" in text
+    # keine Werte im Text (Secrets)
+    assert "anders" not in text and "geheim" not in text
+
+
+def test_status_unreadable(tmp_path):
+    result = run_status(tmp_path, env_text=None, config="{kaputt")
+    assert result["Passwortsafe"][0] == 3
+    assert result["Passwortsafe Einstellungen"][0] == 3

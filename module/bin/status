@@ -1,0 +1,155 @@
+#!/usr/bin/python3 -I
+"""Dienste „Passwortsafe“ und „Passwortsafe Einstellungen“ für havora status
+(module.yaml: status_checks, havora-core ab 0.10.0).
+
+Eine Zeile je Dienst im Format des Checkmk-Local-Checks ohne Präfix:
+<zustand> "<name>" <metriken> <text>. Nur lesend, läuft als root (Checkmk)
+bzw. als Aufrufer von havora status.
+
+Passwortsafe: Container aktiv (systemd des Dienstnutzers), /alive über
+127.0.0.1:8222 erreichbar, SSO eingeschaltet (vaultwarden.env, nicht von
+config.json überstimmt). Passwortsafe Einstellungen: WARN, sobald die
+Admin-Seite eine config.json gespeichert hat; sie geht der Antwortdatei vor.
+
+Umgebung: HAVORA_HOME (Standard /srv/hv/vault); für Tests
+HAVORA_VAULT_URL (Standard http://127.0.0.1:8222) und HAVORA_VAULT_UNIT_STATE
+(ersetzt die Abfrage bei systemd).
+"""
+import json
+import os
+import subprocess
+import urllib.request
+
+OK, WARN, CRIT, UNKNOWN = 0, 1, 2, 3
+HOME = os.environ.get("HAVORA_HOME") or "/srv/hv/vault"
+URL = os.environ.get("HAVORA_VAULT_URL", "http://127.0.0.1:8222")
+UNIT = "havora-vault-vaultwarden.service"
+USER = "hv-vault"
+
+
+def line(state, name, text):
+    # Zeilenumbrüche würden weitere Dienste vortäuschen
+    print(f'{state} "{name}" - {" ".join(str(text).split())}')
+
+
+def unit_state():
+    forced = os.environ.get("HAVORA_VAULT_UNIT_STATE")
+    if forced:
+        return forced
+    try:
+        done = subprocess.run(["systemctl", "--user", "-M", f"{USER}@", "show", "-P", "ActiveState", UNIT],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"unbekannt ({e})"
+    return done.stdout.strip() or f"unbekannt ({' '.join(done.stderr.split())[:80]})"
+
+
+def alive():
+    """Fehlertext oder None."""
+    try:
+        # Ohne Proxy aus der Umgebung (http_proxy gilt nicht für 127.0.0.1)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"{URL}/alive", timeout=5) as response:
+            response.read(256)
+        return None
+    except Exception as e:  # noqa: BLE001 – jeder Fehler heißt: nicht erreichbar
+        return f"{URL}/alive nicht erreichbar ({e})"
+
+
+def read_env():
+    values = {}
+    with open(os.path.join(HOME, "vaultwarden.env"), encoding="utf-8") as f:
+        for text in f:
+            if "=" in text and not text.lstrip().startswith("#"):
+                key, value = text.rstrip("\n").split("=", 1)
+                values[key.strip()] = value
+    return values
+
+
+def read_config_json():
+    """Inhalt von data/config.json, {} ohne Datei; wirft bei unlesbarer Datei."""
+    try:
+        with open(os.path.join(HOME, "data", "config.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None
+    if not isinstance(data, dict):
+        raise ValueError("kein JSON-Objekt")
+    return data
+
+
+def truthy(value):
+    return str(value).strip().lower() in ("true", "1", "yes", "y", "on")
+
+
+def vault(env, config):
+    problems, worst = [], OK
+    state = unit_state()
+    if state != "active":
+        problems.append(f"Container {state} (systemctl --user -M {USER}@ status {UNIT})")
+        worst = CRIT
+    error = alive()
+    if error:
+        problems.append(error)
+        worst = CRIT
+    if isinstance(env, Exception):
+        problems.append(f"vaultwarden.env nicht lesbar ({env})")
+        worst = worst or UNKNOWN
+        sso = None
+    else:
+        sso = truthy(env.get("SSO_ENABLED", "false"))
+        only = truthy(env.get("SSO_ONLY", "false"))
+        if isinstance(config, dict):
+            sso = truthy(config.get("sso_enabled", sso))
+            only = truthy(config.get("sso_only", only))
+        if not sso:
+            problems.append("SSO abgeschaltet (Anmeldung ohne Authelia und 2FA)")
+            worst = CRIT
+    if problems:
+        return worst, "; ".join(problems)
+    mode = "nur SSO" if only else "SSO und Master-Passwort"
+    return OK, f"aktiv, {URL}/alive erreichbar, Anmeldung {mode} über Authelia"
+
+
+def settings(env, config):
+    path = os.path.join(HOME, "data", "config.json")
+    if isinstance(config, Exception):
+        return UNKNOWN, f"{path} nicht lesbar ({config})"
+    if config is None:
+        return OK, "nur aus der Antwortdatei (keine config.json der Admin-Seite)"
+    # Nur Namen, keine Werte (Secrets)
+    differ = sorted(k for k, v in config.items()
+                    if isinstance(env, dict) and str(env.get(k.upper(), "")) != _plain(v))
+    detail = f"abweichend: {', '.join(differ[:8])}{' …' if len(differ) > 8 else ''}" if differ \
+        else "derzeit ohne Abweichung"
+    return WARN, (f"Admin-Seite hat {path} gespeichert, sie überstimmt die Antwortdatei ({detail}); "
+                  "Einstellungen in die Antwortdatei übernehmen, Datei löschen, "
+                  f"systemctl --user -M {USER}@ restart {UNIT}")
+
+
+def _plain(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, separators=(",", ":"))
+    return str(value)
+
+
+def load(reader):
+    try:
+        return reader()
+    except (OSError, ValueError) as e:
+        return e
+
+
+def main():
+    env = load(read_env)
+    config = load(read_config_json)
+    state, text = vault(env, config if not isinstance(config, Exception) else None)
+    line(state, "Passwortsafe", text)
+    state, text = settings(env, config)
+    line(state, "Passwortsafe Einstellungen", text)
+
+
+if __name__ == "__main__":
+    main()

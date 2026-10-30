@@ -39,19 +39,20 @@ Stand 0.1.0:
 domain:
   primary: muster-stb.de
   hostnames: {vault: tresor}       # optional: Adresse überschreiben (Standard vault)
+smtp:                              # gemeinsames Relay aller Module (havora-core >= 0.10.3)
+  host: smtp.example.net
+  port: 587
+  encryption: starttls             # starttls | tls | none
+  username: havora@muster-stb.de
+  password: secret:smtp_password   # Verweis auf secrets.yaml
+  sender: noreply@muster-stb.de    # Passwortsafe sendet als "Passwortsafe <noreply@muster-stb.de>"
+  # senders: {vault: "Passwortsafe <vault@muster-stb.de>"}   # eigener Absender
 vault:
   password_login: false            # Standard: nur SSO; true erlaubt E-Mail + Master-Passwort ohne 2FA (Hinweis)
   log_level: info                  # error | warn | info | debug
-  smtp:                            # optional; fehlt es, gilt identity.authelia.smtp
-    host: smtp.example.net
-    port: 587
-    encryption: starttls           # starttls | tls | none
-    username: vault@muster-stb.de
-    password: secret:vault_smtp    # Verweis auf secrets.yaml
-    sender: "Passwortsafe <vault@muster-stb.de>"
 ```
 
-- **SMTP:** Ohne `vault.smtp` nimmt havora-vault das Relay aus `identity.authelia.smtp` mit dem Absender „Passwortsafe <Adresse von dort>“. Fehlen beide, verschickt der Passwortsafe keine Mails (Einladungen, Notfallzugriff, Hinweise auf neue Geräte); `validate`, `apply` und `status` warnen.
+- **SMTP:** ab 0.3.0 aus dem gemeinsamen Abschnitt `smtp` (Entscheidung Thorsten 2026-10-30), Absender „Passwortsafe <`smtp.sender`>“ bzw. `smtp.senders.vault`. Die alten Felder gelten in einer Übergangszeit weiter: `vault.smtp` hat Vorrang vor `smtp` und ergibt eine WARNUNG („veraltet“), `identity.authelia.smtp` gilt nur ohne `smtp` (die Warnung dazu kommt von havora-identity). Ohne Relay verschickt der Passwortsafe keine Mails (Einladungen, Notfallzugriff, Hinweise auf neue Geräte); `validate`, `apply` und `status` warnen (`smtp`).
 - **Werte mit Zeilenumbruch** (Nutzer, Passwort, Absender) brechen `apply` ab, sie könnten sonst Einstellungen in der Umgebung überschreiben.
 
 ## Anmeldung und Konten

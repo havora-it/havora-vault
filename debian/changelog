@@ -1,3 +1,14 @@
+havora-vault (0.3.0) unstable; urgency=medium
+
+  * SMTP aus dem gemeinsamen Abschnitt smtp der Antwortdatei (havora-core
+    >= 0.10.3), Absender "Passwortsafe <smtp.sender>" bzw.
+    smtp.senders.vault. vault.smtp ist veraltet, gilt in der
+    Übergangszeit weiter (Vorrang vor smtp) und ergibt eine WARNUNG;
+    identity.authelia.smtp gilt nur noch ohne smtp. Hinweis ohne Relay
+    jetzt unter dem Pfad smtp.
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 30 Oct 2026 23:30:00 +0100
+
 havora-vault (0.2.0) unstable; urgency=medium
 
   * havora status: Dienste „Havora Passwortsafe“ (Container, /alive, SSO)

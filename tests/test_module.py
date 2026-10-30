@@ -44,6 +44,37 @@ def argon2id(value):
                        type=Type.ID).decode()
 
 
+def split_sender(text):
+    """Wie havora.render.split_sender (havora-core 0.10.3)."""
+    match = re.fullmatch(r'\s*"?(.*?)"?\s*<([^<>]+)>\s*', text)
+    return (match.group(1).strip(), match.group(2).strip()) if match else ("", text.strip())
+
+
+def smtp_helper(config, module="vault"):
+    """Nachbau von smtp() aus havora-core 0.10.3 (Renderer._smtp)."""
+    def smtp(override=None, fallback=None, name=None):
+        shared = config.get("smtp")
+        relay, source = ((override, "override") if override else (shared, "smtp") if shared
+                         else (fallback, "fallback") if fallback else (None, None))
+        if relay is None:
+            return None
+        encryption = relay.get("encryption", "starttls")
+        if source == "smtp" and module in relay.get("senders", {}):
+            sender_name, address = split_sender(relay["senders"][module])
+        else:
+            sender_name, address = split_sender(relay.get("sender") or f"noreply@{config['domain']['primary']}")
+            if name and source != "override":
+                sender_name = name
+        password = relay.get("password")
+        return {"source": source, "host": relay["host"],
+                "port": relay.get("port") or {"starttls": 587, "tls": 465, "none": 25}[encryption],
+                "encryption": encryption, "username": relay.get("username"),
+                "password": f"geheim-{password[7:]}" if password else None,
+                "sender": f"{sender_name} <{address}>" if sender_name else address,
+                "sender_name": sender_name, "sender_address": address}
+    return smtp
+
+
 def env(directory, config):
     def hostname(name):
         return f"{config['domain']['hostnames'].get(name, name)}.{config['domain']['primary']}"
@@ -54,7 +85,8 @@ def env(directory, config):
     e.filters["network"] = lambda v: str(ipaddress.ip_interface(v).network)
     e.filters["argon2id"] = argon2id
     e.globals.update(config=config, facts=FACTS, module=META, home="/srv/hv/vault", hostname=hostname,
-                     secret=lambda name: f"geheim-{name}", oidc_clients=[])
+                     secret=lambda name: f"geheim-{name}", oidc_clients=[], ldap_accounts=[],
+                     smtp=smtp_helper(config))
     return e
 
 
@@ -227,6 +259,34 @@ def test_smtp_own(encryption, security, port):
     assert e["SMTP_PORT"] == "2525" and e["SMTP_FROM"] == "vault@muster.de" and e["SMTP_FROM_NAME"] == "Passwortsafe"
 
 
+SHARED = {"host": "relay.example.net", "encryption": "tls", "username": "havora",
+          "password": "secret:relay_password", "sender": "Kanzlei <noreply@muster.de>"}
+
+
+def shared(**smtp):
+    config = copy.deepcopy(CONFIG)
+    del config["identity"]["authelia"]["smtp"]
+    config["smtp"] = dict(SHARED, **smtp)
+    return config
+
+
+def test_smtp_shared():
+    """Gemeinsamer Abschnitt smtp (havora-core 0.10.3): Name Passwortsafe, Adresse aus sender."""
+    e = environment(shared())
+    assert e["SMTP_HOST"] == "relay.example.net" and e["SMTP_PORT"] == "465" and e["SMTP_SECURITY"] == "force_tls"
+    assert e["SMTP_FROM"] == "noreply@muster.de" and e["SMTP_FROM_NAME"] == "Passwortsafe"
+    assert e["SMTP_USERNAME"] == "havora" and e["SMTP_PASSWORD"] == "geheim-relay_password"
+    e = environment(shared(senders={"vault": "Tresor <vault@muster.de>", "identity": "Login <sso@muster.de>"}))
+    assert e["SMTP_FROM"] == "vault@muster.de" and e["SMTP_FROM_NAME"] == "Tresor"
+    # gemeinsamer Abschnitt vor identity.authelia.smtp
+    config = shared()
+    config["identity"]["authelia"]["smtp"] = SMTP
+    assert environment(config)["SMTP_HOST"] == "relay.example.net"
+    # vault.smtp (veraltet) vor dem gemeinsamen
+    config["vault"]["smtp"] = {"host": "alt.example.net", "encryption": "none", "sender": "vault@muster.de"}
+    assert environment(config)["SMTP_HOST"] == "alt.example.net"
+
+
 def test_smtp_rejects_line_breaks():
     smtp = {"host": "relay.example.net", "encryption": "none", "sender": "vault@muster.de", "username": "a\nSSO_ONLY=false"}
     with pytest.raises(jinja2.UndefinedError):
@@ -238,12 +298,18 @@ def test_without_relay_and_notices():
     del config["identity"]["authelia"]["smtp"]
     assert not any(k.startswith("SMTP_") for k in environment(config))
     notices = {n["path"]: n for n in META["notices"]}
-    assert set(notices) == {"vault/smtp", "vault/password_login"}
-    assert condition(notices["vault/smtp"]["when"], config)
-    assert not condition(notices["vault/smtp"]["when"], CONFIG)
-    assert not condition(notices["vault/smtp"]["when"], configured(smtp={"host": "x", "sender": "a@b.de",
-                                                                          "encryption": "none"}) | {
+    assert set(notices) == {"smtp", "vault/smtp", "vault/password_login"}
+    missing = notices["smtp"]["when"]
+    assert condition(missing, config)
+    assert not condition(missing, CONFIG)        # identity.authelia.smtp (veraltet)
+    assert not condition(missing, shared())
+    assert not condition(missing, configured(smtp={"host": "x", "sender": "a@b.de", "encryption": "none"}) | {
         "identity": {"authelia": {}}})
+    # vault.smtp ist veraltet: Warnung, solange es steht
+    old = notices["vault/smtp"]
+    assert "veraltet" in old["message"] and old.get("level", "warning") == "warning"
+    assert condition(old["when"], configured(smtp={"host": "x", "sender": "a@b.de"}))
+    assert not condition(old["when"], CONFIG) and not condition(old["when"], shared())
     assert condition(notices["vault/password_login"]["when"], configured(password_login=True))
     assert not condition(notices["vault/password_login"]["when"], CONFIG)
 
@@ -288,7 +354,7 @@ def test_package_install_paths():
     install = (ROOT / "debian" / "havora-vault.install").read_text().split()
     assert install == ["module/*", "usr/share/havora/modules/vault"]
     control = (ROOT / "debian" / "control").read_text()
-    assert "python3-argon2" in control and "havora-core (>= 0.10.0)" in control
+    assert "python3-argon2" in control and "havora-core (>= 0.10.3)" in control
 
 
 # --- havora status (module.yaml: status_checks) -------------------------------
@@ -343,7 +409,7 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
 def test_status_checks():
     assert META["status_checks"] == [{"run": "bin/status"}]
     assert STATUS.stat().st_mode & 0o111
-    assert "havora-core (>= 0.10.0)" in (ROOT / "debian" / "control").read_text()
+    assert "havora-core (>= 0.10.3)" in (ROOT / "debian" / "control").read_text()
 
 
 def test_status_ok(tmp_path):

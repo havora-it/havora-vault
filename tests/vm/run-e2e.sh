@@ -63,6 +63,7 @@ for c in json.load(sys.stdin)["containers"]:
 }
 # curl vom Proxmox (10.91.0.1, internes Netz) an den Proxy des Servers
 curl_intern() { curl -sS --max-time 15 --cacert "$out-root.pem" --resolve "vault.$domain:443:$ip" "$@"; }
+admin_intern_200() { [ "$(curl_intern -o /dev/null -w '%{http_code}' "https://vault.$domain/admin")" = 200 ]; }
 
 echo "== VM $vmid ($ip) mit bashclub OS aus der ISO"
 PORT=${PORT:-8170} sh "$input/bashclub-os-sut.sh" "$vmid" "$ip" "$mac" || { echo "Installation gescheitert"; exit 1; }
@@ -118,7 +119,7 @@ check "Client-Adresse im Log (192.0.2.7, über X-Forwarded-For)" sut "journalctl
 check "Registrierung und Anmeldung ohne SSO abgewiesen" ext signup
 check "/admin von außen 403" ext admin-extern
 check "/admin vom Server: Token, Nutzerliste, Test-Mail über das Relay" loc admin-intern
-check "/admin aus dem internen Netz (10.91.0.1): 200" sh -c "[ \"\$(curl_intern -o /dev/null -w '%{http_code}' https://vault.$domain/admin)\" = 200 ]"
+check "/admin aus dem internen Netz (10.91.0.1): 200" admin_intern_200
 for _ in 1 2 3; do curl_intern -o /dev/null -d token=falsch "https://vault.$domain/admin" 2>/dev/null; done
 
 echo "== CrowdSec"

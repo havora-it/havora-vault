@@ -128,11 +128,14 @@ echo "== CrowdSec"
 check "Collection Dominic-Wagner/vaultwarden installiert, Erfassung eingetragen" sut "cscli collections list -o raw | grep -q '^Dominic-Wagner/vaultwarden,' && test -f /etc/crowdsec/acquis.d/havora-vault.yaml"
 check "Falscher Admin-Token mit Client-Adresse im Log" sut "journalctl -q CONTAINER_NAME=havora-vault-vaultwarden --since -5min | grep -q 'Invalid admin token. IP: 10.91.0.1'"
 check "Fehlversuche geparst (vaultwarden-logs)" sut "timeout 90 sh -c 'until cscli metrics show parsers | grep \" Dominic-Wagner/vaultwarden-logs \" | awk -F\"|\" \"{exit !(\\\$4+0>0)}\"; do sleep 5; done'"
-# Sperre: zehn falsche Admin-Token direkt an Vaultwarden (127.0.0.1, als
-# Proxy vertraut) mit der Testadresse 192.0.2.99, damit nicht der Proxmox
-# selbst gesperrt wird
-sut "for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null -H 'X-Forwarded-For: 192.0.2.99' -d token=falsch-\$i http://127.0.0.1:8222/admin; done"
-check "Sperre für 192.0.2.99 (vaultwarden-bf)" sut "timeout 120 sh -c 'until cscli decisions list -i 192.0.2.99 -o raw | grep -q vaultwarden; do sleep 5; done' && cscli decisions list -i 192.0.2.99 -o raw && cscli decisions delete -i 192.0.2.99 >/dev/null"
+# Falsche Admin-Token direkt an Vaultwarden (127.0.0.1, als Proxy vertraut)
+# mit der Testadresse 192.0.2.99. Vaultwarden begrenzt /admin selbst (3
+# Versuche je 5 min und Adresse, dann 429 ohne Logzeile); die 5 Versuche je
+# Minute für vaultwarden-bf erreicht /admin daher nie. Geprüft wird die
+# eigene Bremse und dass die Versuche bei CrowdSec ankommen.
+sut "for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w '%{http_code} ' -H 'X-Forwarded-For: 192.0.2.99' -d token=falsch-\$i http://127.0.0.1:8222/admin; done" >"$out-bf.txt"
+check "/admin: nach 3 Fehlversuchen 429 (Vaultwarden)" grep -q '429 ' "$out-bf.txt"
+check "Fehlversuche von 192.0.2.99 im Log" sut "journalctl -q CONTAINER_NAME=havora-vault-vaultwarden --since -5min | grep -q 'Invalid admin token. IP: 192.0.2.99'"
 
 echo "== Status mit config.json der Admin-Seite"
 check "config.json ergibt WARN Passwortsafe Einstellungen" sut "printf '{\"signups_allowed\": true}' >/srv/hv/vault/data/config.json && /usr/lib/check_mk_agent/local/havora | tee /dev/stderr | grep -q '^1 \"Havora Passwortsafe Einstellungen\" .*abweichend: signups_allowed'"

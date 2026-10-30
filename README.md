@@ -106,7 +106,7 @@ Aufbau wie bei havora-proxy (Pebble als ACME-CA, Knot für DNS-01, Namespace `ex
 - Anmeldung per SSO durch den Proxy aus dem Namespace `extern`: Authelia mit Passwort und TOTP, Zustimmung, Konto mit Master-Passwort einrichten (Schlüssel wie ein Client), zweite Anmeldung liefert den verschlüsselten Schlüssel, der sich nur mit dem Master-Passwort öffnen lässt.
 - Registrierung und Anmeldung mit Passwort abgewiesen, `/admin` von außen 403, intern Anmeldung mit dem Token, Test-Mail über das Relay.
 - Status: beide Dienste OK; eine `config.json` ergibt WARN „Passwortsafe Einstellungen“.
-- CrowdSec: Collection installiert, falsche Admin-Token geparst (mit der Adresse des Clients); zehn falsche Admin-Token mit `X-Forwarded-For: 192.0.2.99` führen zu einer Sperre dieser Adresse.
+- CrowdSec: Collection installiert, falsche Admin-Token geparst (mit der Adresse des Clients); falsche Admin-Token bremst Vaultwarden selbst (3 je 5 min, dann 429), die Schwelle von `vaultwarden-bf` (5 je Minute) erreicht `/admin` daher nicht.
 - Neustart: Entsperren über Tang, healthy, Anmeldung per SSO weiter möglich (SQLite erhalten).
 
 ## Offen

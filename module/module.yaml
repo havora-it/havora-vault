@@ -39,21 +39,18 @@ healthchecks: [havora-vault-vaultwarden]
 # (WARN bei config.json der Admin-Seite)
 status_checks:
   - run: bin/status
+# Mail (Einladungen, Notfallzugriff, neue Geräte): ohne havora-mail über
+# smtp, sonst über Stalwart (Konto havora-smtp-vault)
+smtp:
+  name: Passwortsafe
 notices:
-  - when: "config.smtp is not defined and 'smtp' not in config.vault and 'smtp' not in config.identity.authelia"
+  - when: "smtp() is none"
     path: smtp
     message: >-
       kein SMTP-Relay angegeben: Der Passwortsafe verschickt keine Mails
       (Einladungen in Organisationen, Notfallzugriff, Hinweise auf neue
-      Geräte). Relay im gemeinsamen Abschnitt smtp eintragen
-  # Übergangszeit (Entscheidung 2026-10-30): das alte Feld gilt weiter
-  - when: "'smtp' in config.vault"
-    path: vault/smtp
-    message: >-
-      veraltet: vault.smtp bitte in den gemeinsamen Abschnitt smtp (oberste
-      Ebene der Antwortdatei) verschieben, eigener Absender dort unter
-      smtp.senders.vault. Bis dahin gilt das alte Feld weiter und hat
-      Vorrang vor smtp
+      Geräte). Relay im gemeinsamen Abschnitt smtp eintragen (oder
+      havora-mail aktivieren)
   - when: "config.vault.password_login"
     path: vault/password_login
     message: >-

@@ -17,6 +17,10 @@ ContainerName=havora-vault-vaultwarden
 # nicht, pasta gibt sie dem Container selbst.
 Network=pasta:--map-host-loopback,169.254.1.3
 AddHost={{ hostname('sso') }}:169.254.1.3
+{% if smtp_local() %}
+# Mail über Stalwart (havora-mail) auf 127.0.0.1 des Hosts
+AddHost={{ hostname('mail') }}:169.254.1.3
+{% endif %}
 PublishPort=127.0.0.1:8222:8080/tcp
 Volume=%h/data:/data
 Volume=%h/files:/files

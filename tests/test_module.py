@@ -23,12 +23,13 @@ META = yaml.safe_load((MODULE / "module.yaml").read_text())
 SCHEMA = json.loads((MODULE / "schema.json").read_text())
 FACTS = {"service_ip": "10.91.0.210", "wireguard_ip": "10.77.0.1"}
 SMTP = {"host": "smtp.example.net", "encryption": "starttls", "username": "sso@muster.de",
-        "password": "secret:smtp_password", "sender": "Anmeldung <sso@muster.de>"}
+        "password": "secret:smtp_password", "sender": "Kanzlei <sso@muster.de>"}
 CONFIG = {
     "customer": {"id": "muster", "name": "Muster & Söhne", "timezone": "Europe/Berlin"},
     "domain": {"primary": "muster.de", "hostnames": {}},
     "access": {"wireguard": {"address": "10.77.0.1/24"}, "internal_networks": ["192.168.10.0/24", "fd00:1::/64"]},
-    "identity": {"authelia": {"smtp": SMTP}},
+    "identity": {"authelia": {}},
+    "smtp": SMTP,
     "proxy": {},
     "crowdsec": {},
     "vault": {"password_login": False, "log_level": "info"},
@@ -50,28 +51,34 @@ def split_sender(text):
     return (match.group(1).strip(), match.group(2).strip()) if match else ("", text.strip())
 
 
-def smtp_helper(config, module="vault"):
-    """Nachbau von smtp() aus havora-core 0.10.3 (Renderer._smtp)."""
-    def smtp(override=None, fallback=None, name=None):
-        shared = config.get("smtp")
-        relay, source = ((override, "override") if override else (shared, "smtp") if shared
-                         else (fallback, "fallback") if fallback else (None, None))
-        if relay is None:
+def smtp_helper(config, module):
+    """Nachbau von smtp() aus havora-core 0.14.0 (Renderer._smtp). havora-mail
+    gilt als aktiv, wenn config den Abschnitt mail hat: Dann sendet das Modul
+    über Stalwart (Konto havora-smtp-<modul>), sonst direkt über smtp."""
+    def smtp(name=None):
+        primary = config["domain"]["primary"]
+        name = name or (META.get("smtp") or {}).get("name")
+        shared = config.get("smtp") or {}
+        local = "mail" in config and module != "mail"
+        if not shared and not local:
             return None
-        encryption = relay.get("encryption", "starttls")
-        if source == "smtp" and module in relay.get("senders", {}):
-            sender_name, address = split_sender(relay["senders"][module])
+        if module in shared.get("senders", {}):
+            sender_name, address = split_sender(shared["senders"][module])
         else:
-            sender_name, address = split_sender(relay.get("sender") or f"noreply@{config['domain']['primary']}")
-            if name and source != "override":
-                sender_name = name
-        password = relay.get("password")
-        return {"source": source, "host": relay["host"],
-                "port": relay.get("port") or {"starttls": 587, "tls": 465, "none": 25}[encryption],
-                "encryption": encryption, "username": relay.get("username"),
-                "password": f"geheim-{password[7:]}" if password else None,
-                "sender": f"{sender_name} <{address}>" if sender_name else address,
-                "sender_name": sender_name, "sender_address": address}
+            sender_name, address = split_sender(shared.get("sender") or f"noreply@{primary}")
+            sender_name = name or sender_name
+        common = {"sender": f"{sender_name} <{address}>" if sender_name else address,
+                  "sender_name": sender_name, "sender_address": address}
+        if local:
+            return {"source": "mail", "local": True, "host": f"mail.{primary}", "port": 4587,
+                    "encryption": "starttls", "username": f"havora-smtp-{module}@{primary}",
+                    "password": f"geheim-smtp_{module}", **common}
+        encryption = shared.get("encryption", "starttls")
+        password = shared.get("password")
+        return {"source": "smtp", "local": False, "host": shared["host"],
+                "port": shared.get("port") or {"starttls": 587, "tls": 465, "none": 25}[encryption],
+                "encryption": encryption, "username": shared.get("username"),
+                "password": f"geheim-{password[7:]}" if password else None, **common}
     return smtp
 
 
@@ -86,7 +93,7 @@ def env(directory, config):
     e.filters["argon2id"] = argon2id
     e.globals.update(config=config, facts=FACTS, module=META, home="/srv/hv/vault", hostname=hostname,
                      secret=lambda name: f"geheim-{name}", oidc_clients=[], ldap_accounts=[],
-                     smtp=smtp_helper(config))
+                     smtp=smtp_helper(config, "vault"), smtp_local=lambda: "mail" in config)
     return e
 
 
@@ -137,7 +144,7 @@ def test_module_contract():
 def test_module_yaml_against_core_schema_shape():
     """Felder wie in schema/module.schema.json von havora-core 0.10 (ohne das private Repo)."""
     allowed = {"name", "package", "tier", "user", "subids", "datasets", "requires", "publish", "hostnames",
-               "oidc_clients", "databases", "secrets", "healthchecks", "notices", "files", "quadlets", "enable", "status_checks"}
+               "oidc_clients", "databases", "smtp", "secrets", "healthchecks", "notices", "files", "quadlets", "enable", "status_checks"}
     assert set(META) <= allowed
     for notice in META["notices"]:
         assert set(notice) == {"when", "path", "message"} and re.fullmatch(r"[a-z0-9_/-]+", notice["path"])
@@ -239,24 +246,21 @@ def test_admin_token_argon2id():
     assert argon2.PasswordHasher().verify(token, "geheim-vault_admin_token")
 
 
-def test_smtp_inherited_from_authelia():
-    e = environment()
-    assert e["SMTP_HOST"] == "smtp.example.net" and e["SMTP_PORT"] == "587"
-    assert e["SMTP_SECURITY"] == "starttls"
-    assert e["SMTP_FROM"] == "sso@muster.de" and e["SMTP_FROM_NAME"] == "Passwortsafe"
-    assert e["SMTP_USERNAME"] == "sso@muster.de" and e["SMTP_PASSWORD"] == "geheim-smtp_password"
-
-
 @pytest.mark.parametrize("encryption, security, port", [("starttls", "starttls", "587"), ("tls", "force_tls", "465"),
                                                          ("none", "off", "25")])
-def test_smtp_own(encryption, security, port):
-    smtp = {"host": "relay.example.net", "encryption": encryption, "sender": "\"Tresor Muster\" <vault@muster.de>"}
-    e = environment(configured(smtp=smtp))
+def test_smtp_direct(encryption, security, port):
+    """Ohne havora-mail direkt über smtp: Name Passwortsafe, Adresse aus sender."""
+    e = environment(shared(encryption=encryption))
     assert e["SMTP_HOST"] == "relay.example.net" and e["SMTP_SECURITY"] == security and e["SMTP_PORT"] == port
-    assert e["SMTP_FROM"] == "vault@muster.de" and e["SMTP_FROM_NAME"] == "Tresor Muster"
+    assert e["SMTP_FROM"] == "noreply@muster.de" and e["SMTP_FROM_NAME"] == "Passwortsafe"
+    assert e["SMTP_USERNAME"] == "havora" and e["SMTP_PASSWORD"] == "geheim-relay_password"
+    e = environment(shared(port=2525, senders={"vault": "Tresor <vault@muster.de>", "identity": "Login <sso@muster.de>"}))
+    assert e["SMTP_PORT"] == "2525" and e["SMTP_FROM"] == "vault@muster.de" and e["SMTP_FROM_NAME"] == "Tresor"
+    config = shared()
+    del config["smtp"]["username"], config["smtp"]["password"]
+    e = environment(config)
     assert "SMTP_USERNAME" not in e and "SMTP_PASSWORD" not in e
-    e = environment(configured(smtp=dict(smtp, port=2525, sender="vault@muster.de")))
-    assert e["SMTP_PORT"] == "2525" and e["SMTP_FROM"] == "vault@muster.de" and e["SMTP_FROM_NAME"] == "Passwortsafe"
+    assert "AddHost=mail." not in render("havora-vault-vaultwarden.container", config, quadlet=True)
 
 
 SHARED = {"host": "relay.example.net", "encryption": "tls", "username": "havora",
@@ -265,51 +269,39 @@ SHARED = {"host": "relay.example.net", "encryption": "tls", "username": "havora"
 
 def shared(**smtp):
     config = copy.deepcopy(CONFIG)
-    del config["identity"]["authelia"]["smtp"]
     config["smtp"] = dict(SHARED, **smtp)
     return config
 
 
-def test_smtp_shared():
-    """Gemeinsamer Abschnitt smtp (havora-core 0.10.3): Name Passwortsafe, Adresse aus sender."""
-    e = environment(shared())
-    assert e["SMTP_HOST"] == "relay.example.net" and e["SMTP_PORT"] == "465" and e["SMTP_SECURITY"] == "force_tls"
+def test_smtp_via_stalwart():
+    """Mit havora-mail: Submission von Stalwart über 127.0.0.1, Konto havora-smtp-vault."""
+    config = dict(shared(), mail={})
+    e = environment(config)
+    assert e["SMTP_HOST"] == "mail.muster.de" and e["SMTP_PORT"] == "4587" and e["SMTP_SECURITY"] == "starttls"
+    assert e["SMTP_USERNAME"] == "havora-smtp-vault@muster.de" and e["SMTP_PASSWORD"] == "geheim-smtp_vault"
     assert e["SMTP_FROM"] == "noreply@muster.de" and e["SMTP_FROM_NAME"] == "Passwortsafe"
-    assert e["SMTP_USERNAME"] == "havora" and e["SMTP_PASSWORD"] == "geheim-relay_password"
-    e = environment(shared(senders={"vault": "Tresor <vault@muster.de>", "identity": "Login <sso@muster.de>"}))
-    assert e["SMTP_FROM"] == "vault@muster.de" and e["SMTP_FROM_NAME"] == "Tresor"
-    # gemeinsamer Abschnitt vor identity.authelia.smtp
-    config = shared()
-    config["identity"]["authelia"]["smtp"] = SMTP
-    assert environment(config)["SMTP_HOST"] == "relay.example.net"
-    # vault.smtp (veraltet) vor dem gemeinsamen
-    config["vault"]["smtp"] = {"host": "alt.example.net", "encryption": "none", "sender": "vault@muster.de"}
-    assert environment(config)["SMTP_HOST"] == "alt.example.net"
+    assert "AddHost=mail.muster.de:169.254.1.3" in render("havora-vault-vaultwarden.container", config, quadlet=True)
+    # auch ohne smtp (Stalwart stellt direkt zu)
+    config = dict(CONFIG, mail={})
+    del config["smtp"]
+    assert environment(config)["SMTP_HOST"] == "mail.muster.de"
 
 
 def test_smtp_rejects_line_breaks():
-    smtp = {"host": "relay.example.net", "encryption": "none", "sender": "vault@muster.de", "username": "a\nSSO_ONLY=false"}
     with pytest.raises(jinja2.UndefinedError):
-        environment(configured(smtp=smtp))
+        environment(shared(username="a\nSSO_ONLY=false"))
 
 
 def test_without_relay_and_notices():
     config = copy.deepcopy(CONFIG)
-    del config["identity"]["authelia"]["smtp"]
+    del config["smtp"]
     assert not any(k.startswith("SMTP_") for k in environment(config))
     notices = {n["path"]: n for n in META["notices"]}
-    assert set(notices) == {"smtp", "vault/smtp", "vault/password_login"}
+    assert set(notices) == {"smtp", "vault/password_login"}
     missing = notices["smtp"]["when"]
     assert condition(missing, config)
-    assert not condition(missing, CONFIG)        # identity.authelia.smtp (veraltet)
-    assert not condition(missing, shared())
-    assert not condition(missing, configured(smtp={"host": "x", "sender": "a@b.de", "encryption": "none"}) | {
-        "identity": {"authelia": {}}})
-    # vault.smtp ist veraltet: Warnung, solange es steht
-    old = notices["vault/smtp"]
-    assert "veraltet" in old["message"] and old.get("level", "warning") == "warning"
-    assert condition(old["when"], configured(smtp={"host": "x", "sender": "a@b.de"}))
-    assert not condition(old["when"], CONFIG) and not condition(old["when"], shared())
+    assert not condition(missing, CONFIG)
+    assert not condition(missing, dict(config, mail={}))
     assert condition(notices["vault/password_login"]["when"], configured(password_login=True))
     assert not condition(notices["vault/password_login"]["when"], CONFIG)
 
@@ -339,14 +331,12 @@ def test_acquis_and_hub():
 def test_schema():
     jsonschema.Draft202012Validator.check_schema(SCHEMA)
     validator = jsonschema.Draft202012Validator(SCHEMA["properties"]["vault"])
-    good = {"password_login": True, "log_level": "warn",
-            "smtp": {"host": "smtp.example.net", "port": 465, "encryption": "tls", "username": "u",
-                     "password": "secret:vault_smtp", "sender": "Passwortsafe <vault@muster.de>"}}
+    good = {"password_login": True, "log_level": "warn"}
     assert not list(validator.iter_errors(good))
     assert not list(validator.iter_errors({}))
-    for bad in ({"password_login": "ja"}, {"smtp": {"host": "x"}},
-                {"smtp": {"host": "x", "sender": "a@b.de", "password": "klartext"}},
-                {"smtp": {"host": "x y", "sender": "a@b.de"}}, {"signups": True}, {"log_level": "trace"}):
+    # vault.smtp entfernt (havora-core 0.14.0): nur noch der gemeinsame Abschnitt smtp
+    for bad in ({"password_login": "ja"}, {"smtp": {"host": "x", "sender": "a@b.de"}},
+                {"signups": True}, {"log_level": "trace"}):
         assert list(validator.iter_errors(bad)), bad
 
 
@@ -354,7 +344,7 @@ def test_package_install_paths():
     install = (ROOT / "debian" / "havora-vault.install").read_text().split()
     assert install == ["module/*", "usr/share/havora/modules/vault"]
     control = (ROOT / "debian" / "control").read_text()
-    assert "python3-argon2" in control and "havora-core (>= 0.10.3)" in control
+    assert "python3-argon2" in control and "havora-core (>= 0.14.0)" in control
 
 
 # --- havora status (module.yaml: status_checks) -------------------------------
@@ -409,7 +399,7 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
 def test_status_checks():
     assert META["status_checks"] == [{"run": "bin/status"}]
     assert STATUS.stat().st_mode & 0o111
-    assert "havora-core (>= 0.10.3)" in (ROOT / "debian" / "control").read_text()
+    assert "havora-core (>= 0.14.0)" in (ROOT / "debian" / "control").read_text()
 
 
 def test_status_ok(tmp_path):

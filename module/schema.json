@@ -11,51 +11,6 @@
           "default": false,
           "description": "true: Anmeldung auch mit E-Mail und Master-Passwort ohne SSO (dann ohne die 2FA von Authelia; validate und status warnen). Standard false: nur über SSO."
         },
-        "smtp": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "host",
-            "sender"
-          ],
-          "description": "Veraltet (ab havora-vault 0.3.0): stattdessen der gemeinsame Abschnitt smtp auf oberster Ebene, eigener Absender unter smtp.senders.vault. Gilt in der Übergangszeit weiter und hat Vorrang vor smtp (validate und status warnen). SMTP-Relay für Mails des Passwortsafes (Einladungen, Notfallzugriff, Hinweise auf neue Geräte).",
-          "properties": {
-            "host": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9.:-]+$",
-              "description": "Name oder IP-Adresse des Relays"
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535,
-              "description": "Standard: 587 (starttls), 465 (tls), 25 (none)"
-            },
-            "encryption": {
-              "enum": [
-                "starttls",
-                "tls",
-                "none"
-              ],
-              "default": "starttls",
-              "description": "starttls (Submission), tls (SMTPS) oder none (nur für ein Relay im internen Netz)"
-            },
-            "username": {
-              "type": "string",
-              "minLength": 1
-            },
-            "password": {
-              "type": "string",
-              "pattern": "^secret:[a-z0-9_]+$",
-              "description": "Verweis auf secrets.yaml, z. B. secret:smtp_password"
-            },
-            "sender": {
-              "type": "string",
-              "minLength": 3,
-              "description": "Absender, z. B. \"Passwortsafe <vault@example.org>\""
-            }
-          }
-        },
         "log_level": {
           "enum": [
             "error",

@@ -52,7 +52,7 @@ def split_sender(text):
 
 
 def smtp_helper(config, module):
-    """Nachbau von smtp() aus havora-core 0.14.0 (Renderer._smtp). havora-mail
+    """Nachbau von smtp() aus havora-core 0.13.2 (Renderer._smtp). havora-mail
     gilt als aktiv, wenn config den Abschnitt mail hat: Dann sendet das Modul
     über Stalwart (Konto havora-smtp-<modul>), sonst direkt über smtp."""
     def smtp(name=None):
@@ -334,7 +334,7 @@ def test_schema():
     good = {"password_login": True, "log_level": "warn"}
     assert not list(validator.iter_errors(good))
     assert not list(validator.iter_errors({}))
-    # vault.smtp entfernt (havora-core 0.14.0): nur noch der gemeinsame Abschnitt smtp
+    # vault.smtp entfernt (havora-core 0.13.2): nur noch der gemeinsame Abschnitt smtp
     for bad in ({"password_login": "ja"}, {"smtp": {"host": "x", "sender": "a@b.de"}},
                 {"signups": True}, {"log_level": "trace"}):
         assert list(validator.iter_errors(bad)), bad
@@ -344,7 +344,7 @@ def test_package_install_paths():
     install = (ROOT / "debian" / "havora-vault.install").read_text().split()
     assert install == ["module/*", "usr/share/havora/modules/vault"]
     control = (ROOT / "debian" / "control").read_text()
-    assert "python3-argon2" in control and "havora-core (>= 0.14.0)" in control
+    assert "python3-argon2" in control and "havora-core (>= 0.13.2)" in control
 
 
 # --- havora status (module.yaml: status_checks) -------------------------------
@@ -399,7 +399,7 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
 def test_status_checks():
     assert META["status_checks"] == [{"run": "bin/status"}]
     assert STATUS.stat().st_mode & 0o111
-    assert "havora-core (>= 0.14.0)" in (ROOT / "debian" / "control").read_text()
+    assert "havora-core (>= 0.13.2)" in (ROOT / "debian" / "control").read_text()
 
 
 def test_status_ok(tmp_path):

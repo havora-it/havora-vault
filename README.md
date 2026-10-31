@@ -39,7 +39,7 @@ Stand 0.1.0:
 domain:
   primary: muster-stb.de
   hostnames: {vault: tresor}       # optional: Adresse überschreiben (Standard vault)
-smtp:                              # Relay (havora-core >= 0.14.0; mit havora-mail Smarthost von Stalwart)
+smtp:                              # Relay (havora-core >= 0.13.2; mit havora-mail Smarthost von Stalwart)
   host: smtp.example.net
   port: 587
   encryption: starttls             # starttls | tls | none
@@ -52,7 +52,7 @@ vault:
   log_level: info                  # error | warn | info | debug
 ```
 
-- **SMTP:** über `smtp()` von havora-core (≥ 0.14.0), Absender „Passwortsafe <`smtp.sender`>“ bzw. `smtp.senders.vault`. Ist havora-mail aktiv, sendet der Passwortsafe über das lokale Stalwart (Submission `mail.<domain>:4587` über 127.0.0.1, `AddHost` im Container, Konto `havora-smtp-vault` mit App-Passwort, DKIM durch Stalwart); sonst direkt über den Abschnitt `smtp`. Ohne beides verschickt er keine Mails (Einladungen, Notfallzugriff, Hinweise auf neue Geräte); `validate`, `apply` und `status` warnen (`smtp`). Die früheren Felder `vault.smtp` und `identity.authelia.smtp` gibt es nicht mehr (`validate` meldet einen Fehler).
+- **SMTP:** über `smtp()` von havora-core (≥ 0.13.2), Absender „Passwortsafe <`smtp.sender`>“ bzw. `smtp.senders.vault`. Ist havora-mail aktiv, sendet der Passwortsafe über das lokale Stalwart (Submission `mail.<domain>:4587` über 127.0.0.1, `AddHost` im Container, Konto `havora-smtp-vault` mit App-Passwort, DKIM durch Stalwart); sonst direkt über den Abschnitt `smtp`. Ohne beides verschickt er keine Mails (Einladungen, Notfallzugriff, Hinweise auf neue Geräte); `validate`, `apply` und `status` warnen (`smtp`). Die früheren Felder `vault.smtp` und `identity.authelia.smtp` gibt es nicht mehr (`validate` meldet einen Fehler).
 - **Werte mit Zeilenumbruch** (Nutzer, Passwort, Absender) brechen `apply` ab, sie könnten sonst Einstellungen in der Umgebung überschreiben.
 
 ## Anmeldung und Konten

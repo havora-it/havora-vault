@@ -1,6 +1,6 @@
 havora-vault (0.4.0) unstable; urgency=medium
 
-  * Mail über smtp() von havora-core 0.14.0: Mit havora-mail sendet der
+  * Mail über smtp() von havora-core 0.13.2: Mit havora-mail sendet der
     Passwortsafe über das lokale Stalwart (Konto havora-smtp-vault,
     mail.<domain>:4587 über 127.0.0.1, AddHost im Container), sonst direkt
     über smtp. module.yaml: smtp (Absendername Passwortsafe).

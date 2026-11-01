@@ -71,6 +71,16 @@ Push-Benachrichtigungen an die Apps (über einen Dienst von Bitwarden) sind aus;
 
 **Admin-Seite:** `https://vault.<domain>/admin` über WireGuard bzw. aus dem Firmennetz, Token: `cat /var/lib/havora/secrets/vault_admin_token` (als root). Einstellungen, die dort gespeichert werden, landen in `/srv/hv/vault/data/config.json` und gehen der Antwortdatei vor; Einstellungen besser über die Antwortdatei ändern.
 
+## Branding
+
+Mit `havora-branding` trägt der Passwortsafe das Havora-Aussehen (Übersicht und Rechtslage: `architektur/branding.md` in freehold-docs):
+
+- **Web-Tresor:** eigenes CSS (`templates/scss/user.vaultwarden.scss.hbs`, Vaultwarden ab 1.33): Logo auf Anmeldeseite, Ladebildschirm und in der Seitenleiste, Farben Dämmerung/Nacht statt Blau. Die Bilder kommen über havora-proxy (`/_havora/branding/`).
+- **Mails:** Kopf mit Havora-Logo (`https://vault.<domain>/_havora/branding/logo-hell.png`), Fuß „Passwortsafe von Havora Workspace · auf Basis von Vaultwarden“ mit Link zum Quellcode statt des GitHub-Symbols. Die Texte der einzelnen Mails bleiben die von Vaultwarden (englisch).
+- `havora apply` rendert die Vorlagen immer nach `/srv/hv/vault/branding/`; beim Start kopiert die Quadlet-Unit sie nach `templates/` (`TEMPLATES_FOLDER`), aber nur, wenn `/usr/share/havora/branding/web/` vorhanden ist. Ohne havora-branding (z. B. Testserver aus havora-testing) bleibt Vaultwarden bei seinem Aussehen. Wird havora-branding später installiert, wirkt es nach dem nächsten Neustart des Containers.
+- Bitwarden-Marken tauchen nicht auf; „Vaultwarden“ bleibt als Grundlage genannt. Favicon und Seitentitel des Web-Tresors lassen sich ohne Eingriff in den Code nicht ändern und bleiben die von Vaultwarden.
+- Die Vorlagen ersetzen `email_header.hbs`, `email_footer.hbs` und `email_footer_text.hbs` aus Vaultwarden 1.37.4; nach einem Minor-Update prüfen, ob sich die Originale geändert haben.
+
 ## CrowdSec
 
 Der Parser `Dominic-Wagner/vaultwarden-logs` erkennt falsche Admin-Token, Passwörter (nur mit `vault.password_login`) und 2FA-Codes mit der Adresse des Clients, die Szenarien `vaultwarden-bf` und `vaultwarden-bf_user-enum` sperren nach fünf Versuchen in der Minute. Fehlversuche bei der SSO-Anmeldung zählt Authelia (eigene Sperre). Ein falsches Master-Passwort fällt nur im Client auf, der Server sieht es nicht.

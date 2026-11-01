@@ -1,0 +1,75 @@
+{#- Eigenes CSS des Web-Tresors (Vaultwarden ab 1.33: templates/scss/
+    user.vaultwarden.scss.hbs, Wiki „Customize Vaultwarden CSS“): Logo und
+    Farben von Havora Workspace statt des Vaultwarden-Logos. Bilder aus
+    havora-branding über havora-proxy (/_havora/branding/); nur aktiv, wenn
+    havora-branding installiert ist (ExecStartPre der Quadlet-Unit).
+    Farben aus design/tokens.json in freehold-brand (Nacht #0B1A2E,
+    Dämmerung #1E3A5F, Nebel #B9C6D6, Gischt #EEF2F5); Skala dazwischen
+    gemischt. Keine Bitwarden-Marken, keine Hinweise ausgeblendet. -#}
+/* Von havora verwaltet (Modul vault) – nicht von Hand ändern. */
+$logo-hell: url('/_havora/branding/logo-hell.svg');
+$logo-dunkel: url('/_havora/branding/logo-dunkel.svg');
+$zeichen: url('/_havora/branding/zeichen-dunkel.svg');
+
+@mixin hv-hide { display: none !important; }
+
+/* Farben: Skala „brand“ des Web-Tresors (050–950) und die älteren
+   RGB-Variablen „primary“ im hellen Modus auf Dämmerung/Nacht */
+:root {
+  --color-brand-050: #eef2f5;
+  --color-brand-100: #dde5ee;
+  --color-brand-200: #b9c6d6;
+  --color-brand-300: #93a8c0;
+  --color-brand-400: #6d89aa;
+  --color-brand-500: #4a6a90;
+  --color-brand-600: #2f5078;
+  --color-brand-700: #1e3a5f;
+  --color-brand-800: #172f4e;
+  --color-brand-900: #112540;
+  --color-brand-950: #0b1a2e;
+  --color-brand-950-rgb: 11, 26, 46;
+  --color-primary-100: 221 229 238;
+  --color-primary-300: 74 106 144;
+  --color-primary-600: 30 58 95;
+  --color-primary-700: 11 26 46;
+  /* Seitenleiste */
+  --color-background-alt3: 30 58 95;
+  --color-background-alt4: 11 26 46;
+}
+.theme_dark {
+  --color-background-alt3: 30 58 95;
+  --color-background-alt4: 11 26 46;
+}
+
+/* Ladebildschirm */
+app-root img.new-logo-themed { content: $logo-hell !important; }
+.theme_dark app-root img.new-logo-themed { content: $logo-dunkel !important; }
+
+/* Anmeldeseite: Logo oben */
+auth-anon-layout bit-landing-header bit-svg {
+  > svg { @include hv-hide; }
+  &::before {
+    display: block !important;
+    content: "" !important;
+    width: 100% !important;
+    height: 42px !important;
+    background: $logo-hell no-repeat center left !important;
+    background-size: contain !important;
+  }
+}
+.theme_dark auth-anon-layout bit-landing-header bit-svg::before { background-image: $logo-dunkel !important; }
+
+/* Seitenleiste (dunkel): Logo für dunkle Flächen, eingeklappt nur das Zeichen */
+bit-nav-logo bit-svg {
+  > svg { @include hv-hide; }
+  &::before {
+    display: block !important;
+    content: "" !important;
+    width: 100% !important;
+    height: 42px !important;
+    background: $logo-dunkel no-repeat center left !important;
+    background-size: auto 42px !important;
+  }
+}
+bit-nav-logo bit-nav-item a:before { background-image: $zeichen !important; background-size: contain; }
+#bit-side-nav[style*="4.5rem"] bit-nav-logo bit-svg::before { display: none !important; }

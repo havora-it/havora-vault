@@ -26,7 +26,8 @@ done
 DEBIAN_FRONTEND=noninteractive apt-get install -qq -y /tmp/havora-core.deb /tmp/havora-host.deb /tmp/podman.deb >/dev/null
 DEBIAN_FRONTEND=noninteractive apt-get install -qq -y ../havora-vault_*.deb >/dev/null
 for f in module.yaml schema.json crowdsec/hub.txt quadlet/havora-vault-vaultwarden.container \
-	templates/vaultwarden.env.j2 templates/proxy.caddy.j2 templates/acquis.yaml.j2 bin/status; do
+	templates/vaultwarden.env.j2 templates/proxy.caddy.j2 templates/acquis.yaml.j2 bin/status \
+	templates/branding/user.vaultwarden.scss.hbs.j2 templates/branding/email_header.hbs.j2; do
 	test -f "/usr/share/havora/modules/vault/$f"
 done
 test -x /usr/share/havora/modules/vault/bin/status

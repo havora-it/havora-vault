@@ -136,7 +136,9 @@ def test_module_contract():
     assert META["healthchecks"] == ["havora-vault-vaultwarden"]
     for entry in META["files"]:
         assert (MODULE / "templates" / entry["template"]).is_file(), entry["template"]
-    assert {e["template"] for e in META["files"]} == {p.name for p in (MODULE / "templates").iterdir()}
+    templates = MODULE / "templates"
+    assert {e["template"] for e in META["files"]} == {str(p.relative_to(templates))
+                                                      for p in templates.rglob("*") if p.is_file()}
     assert [q["file"] for q in META["quadlets"]] == ["havora-vault-vaultwarden.container"]
     assert {p.name for p in (MODULE / "quadlet").iterdir()} == {"havora-vault-vaultwarden.container"}
 
@@ -304,6 +306,40 @@ def test_without_relay_and_notices():
     assert not condition(missing, dict(config, mail={}))
     assert condition(notices["vault/password_login"]["when"], configured(password_login=True))
     assert not condition(notices["vault/password_login"]["when"], CONFIG)
+
+
+def test_branding_templates():
+    """CSS und Mail-Vorlagen: Havora-Logo über havora-proxy, Handlebars unverändert, Vaultwarden als Grundlage genannt."""
+    files = {e["template"]: e for e in META["files"] if e["template"].startswith("branding/")}
+    assert set(files) == {"branding/user.vaultwarden.scss.hbs.j2", "branding/email_header.hbs.j2",
+                          "branding/email_footer.hbs.j2", "branding/email_footer_text.hbs.j2"}
+    for name, entry in files.items():
+        assert entry["dest"].startswith("{{ home }}/branding/") and entry["owner"] == "hv-vault"
+        assert entry["reload"] == ["havora-vault-vaultwarden.service"] and entry["restart"] is True
+    scss = render("branding/user.vaultwarden.scss.hbs.j2")
+    assert "url('/_havora/branding/logo-hell.svg')" in scss and "--color-brand-700: #1e3a5f;" in scss
+    assert scss.count("{") == scss.count("}") and "{{" not in scss and "{#" not in scss
+    assert "bitwarden" not in scss.lower()
+    header = render("branding/email_header.hbs.j2")
+    assert '<img src="https://vault.muster.de/_havora/branding/logo-hell.png" alt="Havora Workspace"' in header
+    assert "<title>Passwortsafe</title>" in header and "logo-gray.png" not in header
+    assert header.lstrip().startswith("<!DOCTYPE html") and "{#" not in header
+    footer = render("branding/email_footer.hbs.j2")
+    assert "Passwortsafe von Havora Workspace" in footer and "github.com/dani-garcia/vaultwarden" in footer
+    assert "mail-github.png" not in footer and footer.rstrip().endswith("</html>")
+    text = render("branding/email_footer_text.hbs.j2")
+    assert text.startswith("===\n") and "Vaultwarden" in text
+    # Hostname aus der Antwortdatei übersteuert
+    config = copy.deepcopy(CONFIG)
+    config["domain"]["hostnames"] = {"vault": "tresor"}
+    assert "https://tresor.muster.de/_havora/branding/" in render("branding/email_header.hbs.j2", config)
+
+
+def test_branding_quadlet_only_with_havora_branding():
+    q, text = quadlet()
+    assert "%h/templates:/templates:ro" in q["Container"].get("Volume", "") or "Volume=%h/templates:/templates:ro" in text
+    assert "[ -r /usr/share/havora/branding/web/logo-hell.svg ]" in text and "cp -r %h/branding/. %h/templates/" in text
+    assert environment()["TEMPLATES_FOLDER"] == "/templates"
 
 
 def test_proxy_route():

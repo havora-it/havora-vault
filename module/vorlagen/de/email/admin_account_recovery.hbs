@@ -1,0 +1,12 @@
+Kontowiederherstellung durch die Organisation {{org_name}}
+<!---------------->
+{{#if reset_password}}
+Das Master-Passwort für {{user_name}} wurde geändert.
+{{/if}}
+{{#if reset_2fa}}
+Ihre Verfahren für die Anmeldung in zwei Schritten wurden zurückgesetzt.{{#if fallback_2fa_email}} Als Ersatz ist der zweite Faktor per E-Mail aktiv.{{/if}}
+{{/if}}
+
+Wenn Sie das nicht veranlasst haben, wenden Sie sich bitte sofort an Ihren Administrator.
+
+{{> email/email_footer_text }}

@@ -1,11 +1,15 @@
 havora-vault (0.5.0) unstable; urgency=medium
 
-  * Branding mit havora-branding: CSS des Web-Tresors (Logo, Farben) und
-    Kopf/Fuß der Mails mit Havora-Logo; Vorlagen über TEMPLATES_FOLDER,
-    nur aktiv, wenn /usr/share/havora/branding/web vorhanden ist (sonst
-    unverändert). Bilder über havora-proxy (/_havora/branding/, ab 0.7.0).
+  * Branding mit havora-branding: CSS des Web-Tresors (Logo für hell und
+    dunkel, Farben) und Kopf/Fuß der Mails mit Havora-Logo und Hinweis
+    „auf Basis von Vaultwarden“. Bilder über havora-proxy
+    (/_havora/branding/, ab 0.7.0). Admin-Seite unverändert.
+  * Mails auf Deutsch, wenn customer.locale deutsch ist (vorlagen/de,
+    erzeugt mit tools/vaultwarden-mail-de.py aus Vaultwarden 1.37.4).
+  * bin/templates stellt beim Start TEMPLATES_FOLDER zusammen (Sprache,
+    Branding nur mit /usr/share/havora/branding/web); sonst unverändert.
 
- -- Thorsten Spille <thorsten.spille@gmail.com>  Sun, 01 Nov 2026 13:30:00 +0100
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Sun, 01 Nov 2026 18:00:00 +0100
 
 havora-vault (0.4.0) unstable; urgency=medium
 

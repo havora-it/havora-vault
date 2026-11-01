@@ -1,0 +1,25 @@
+#!/bin/sh
+# Eigene Vorlagen von Vaultwarden (TEMPLATES_FOLDER) beim Start
+# zusammenstellen, aufgerufen von ExecStartPre der Quadlet-Unit:
+#   templates <home> <sprache>
+# <sprache> aus customer.locale (de, sonst en). Ergebnis in <home>/templates:
+#   - de: deutsche Mails (vorlagen/de/email, erzeugt mit
+#     tools/vaultwarden-mail-de.py)
+#   - mit havora-branding zusätzlich CSS des Web-Tresors sowie Kopf und Fuß
+#     der Mails (<home>/branding, von havora apply gerendert)
+#   - en ohne havora-branding: leer, Vaultwarden nimmt seine eigenen
+# Fehlende Dateien nimmt Vaultwarden aus seinen eingebauten Vorlagen.
+set -eu
+home=$1
+lang=$2
+share=${HAVORA_VAULT_SHARE:-/usr/share/havora/modules/vault}/vorlagen
+web=${HAVORA_BRANDING_WEB:-/usr/share/havora/branding/web}
+out=$home/templates
+rm -rf "${out:?}"
+mkdir -p "$out"
+if [ -d "$share/$lang" ]; then
+	cp -r "$share/$lang/." "$out/"
+fi
+if [ -r "$web/logo-hell.svg" ] && [ -d "$home/branding" ]; then
+	cp -r "$home/branding/." "$out/"
+fi

@@ -65,6 +65,30 @@ files:
     owner: hv-vault
     reload: [havora-vault-vaultwarden.service]
     restart: true
+  # Branding (havora-branding): CSS des Web-Tresors und Kopf/Fuß der Mails.
+  # Liegen immer unter branding/; ExecStartPre der Quadlet-Unit kopiert sie
+  # nur nach templates/ (TEMPLATES_FOLDER), wenn havora-branding installiert
+  # ist, sonst bleibt Vaultwarden bei seinem Aussehen
+  - template: branding/user.vaultwarden.scss.hbs.j2
+    dest: "{{ home }}/branding/scss/user.vaultwarden.scss.hbs"
+    owner: hv-vault
+    reload: [havora-vault-vaultwarden.service]
+    restart: true
+  - template: branding/email_header.hbs.j2
+    dest: "{{ home }}/branding/email/email_header.hbs"
+    owner: hv-vault
+    reload: [havora-vault-vaultwarden.service]
+    restart: true
+  - template: branding/email_footer.hbs.j2
+    dest: "{{ home }}/branding/email/email_footer.hbs"
+    owner: hv-vault
+    reload: [havora-vault-vaultwarden.service]
+    restart: true
+  - template: branding/email_footer_text.hbs.j2
+    dest: "{{ home }}/branding/email/email_footer_text.hbs"
+    owner: hv-vault
+    reload: [havora-vault-vaultwarden.service]
+    restart: true
   # Adresse bei havora-proxy (Schnittstelle: README von havora-proxy),
   # /admin nur intern
   - template: proxy.caddy.j2

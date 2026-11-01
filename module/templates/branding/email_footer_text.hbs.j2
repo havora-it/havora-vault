@@ -1,0 +1,7 @@
+{#- Fuß der Textfassung (ersetzt email_footer_text.hbs aus Vaultwarden 1.37.4), Sprache aus customer.locale -#}
+===
+{% if (config.customer.locale | default('de_DE'))[:2] == 'de' -%}
+Passwortsafe von Havora Workspace, auf Basis von Vaultwarden (https://github.com/dani-garcia/vaultwarden)
+{%- else -%}
+Password safe of Havora Workspace, based on Vaultwarden (https://github.com/dani-garcia/vaultwarden)
+{%- endif %}

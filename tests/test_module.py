@@ -136,7 +136,9 @@ def test_module_contract():
     assert META["healthchecks"] == ["havora-vault-vaultwarden"]
     for entry in META["files"]:
         assert (MODULE / "templates" / entry["template"]).is_file(), entry["template"]
-    assert {e["template"] for e in META["files"]} == {p.name for p in (MODULE / "templates").iterdir()}
+    templates = MODULE / "templates"
+    assert {e["template"] for e in META["files"]} == {str(p.relative_to(templates))
+                                                      for p in templates.rglob("*") if p.is_file()}
     assert [q["file"] for q in META["quadlets"]] == ["havora-vault-vaultwarden.container"]
     assert {p.name for p in (MODULE / "quadlet").iterdir()} == {"havora-vault-vaultwarden.container"}
 
@@ -304,6 +306,105 @@ def test_without_relay_and_notices():
     assert not condition(missing, dict(config, mail={}))
     assert condition(notices["vault/password_login"]["when"], configured(password_login=True))
     assert not condition(notices["vault/password_login"]["when"], CONFIG)
+
+
+def test_branding_templates():
+    """CSS und Mail-Vorlagen: Havora-Logo über havora-proxy, Handlebars unverändert, Vaultwarden als Grundlage genannt."""
+    files = {e["template"]: e for e in META["files"] if e["template"].startswith("branding/")}
+    assert set(files) == {"branding/user.vaultwarden.scss.hbs.j2", "branding/email_header.hbs.j2",
+                          "branding/email_footer.hbs.j2", "branding/email_footer_text.hbs.j2"}
+    for name, entry in files.items():
+        assert entry["dest"].startswith("{{ home }}/branding/") and entry["owner"] == "hv-vault"
+        assert entry["reload"] == ["havora-vault-vaultwarden.service"] and entry["restart"] is True
+    scss = render("branding/user.vaultwarden.scss.hbs.j2")
+    assert "url('/_havora/branding/logo-hell.svg')" in scss and "--color-brand-700: #1e3a5f;" in scss
+    assert scss.count("{") == scss.count("}") and "{{" not in scss and "{#" not in scss
+    assert "bitwarden" not in scss.lower()
+    header = render("branding/email_header.hbs.j2")
+    assert '<img src="https://vault.muster.de/_havora/branding/logo-hell.png" alt="Havora Workspace"' in header
+    assert "<title>Passwortsafe</title>" in header and "logo-gray.png" not in header
+    assert header.lstrip().startswith("<!DOCTYPE html") and "{#" not in header
+    footer = render("branding/email_footer.hbs.j2")
+    assert "Passwortsafe von Havora Workspace · auf Basis von <a" in footer and "github.com/dani-garcia/vaultwarden" in footer
+    assert "mail-github.png" not in footer and footer.rstrip().endswith("</html>")
+    text = render("branding/email_footer_text.hbs.j2")
+    assert text.startswith("===\nPasswortsafe von Havora Workspace") and "Vaultwarden" in text
+    english = copy.deepcopy(CONFIG)
+    english["customer"]["locale"] = "en_US"
+    assert "Password safe of Havora Workspace · based on <a" in render("branding/email_footer.hbs.j2", english)
+    # Hostname aus der Antwortdatei übersteuert
+    config = copy.deepcopy(CONFIG)
+    config["domain"]["hostnames"] = {"vault": "tresor"}
+    assert "https://tresor.muster.de/_havora/branding/" in render("branding/email_header.hbs.j2", config)
+
+
+def test_templates_in_quadlet():
+    _, text = quadlet()
+    assert "Volume=%h/templates:/templates:ro" in text
+    assert "ExecStartPre=/usr/share/havora/modules/vault/bin/templates %h de" in text
+    config = copy.deepcopy(CONFIG)
+    config["customer"]["locale"] = "en_GB"
+    assert "bin/templates %h en" in render("havora-vault-vaultwarden.container", config, quadlet=True)
+    assert environment()["TEMPLATES_FOLDER"] == "/templates"
+
+
+@pytest.mark.parametrize("lang,branding,expected", [
+    ("de", True, {"email/welcome.hbs", "email/email_header.hbs", "scss/user.vaultwarden.scss.hbs"}),
+    ("de", False, {"email/welcome.hbs"}),
+    ("en", True, {"email/email_header.hbs", "scss/user.vaultwarden.scss.hbs"}),
+    ("en", False, set()),
+])
+def test_templates_script(tmp_path, lang, branding, expected):
+    import os
+    import subprocess
+    home = tmp_path / "home"
+    (home / "branding" / "email").mkdir(parents=True)
+    (home / "branding" / "scss").mkdir()
+    (home / "branding" / "email" / "email_header.hbs").write_text("kopf")
+    (home / "branding" / "scss" / "user.vaultwarden.scss.hbs").write_text("css")
+    (home / "templates").mkdir()
+    (home / "templates" / "alt").write_text("weg")
+    web = tmp_path / "web"
+    web.mkdir()
+    if branding:
+        (web / "logo-hell.svg").write_text("<svg/>")
+    env = dict(os.environ, HAVORA_VAULT_SHARE=str(MODULE), HAVORA_BRANDING_WEB=str(web))
+    subprocess.run([str(MODULE / "bin" / "templates"), str(home), lang], check=True, env=env)
+    found = {str(p.relative_to(home / "templates")) for p in (home / "templates").rglob("*") if p.is_file()}
+    assert expected <= found and "alt" not in found
+    if lang == "en":
+        assert found == expected
+
+
+# Mail-Vorlagen von Vaultwarden 1.37.4 (src/static/templates/email), ohne Kopf und Fuß
+MAILS = ("admin_account_recovery change_email change_email_existing change_email_invited delete_account "
+         "emergency_access_invite_accepted emergency_access_invite_confirmed emergency_access_recovery_approved "
+         "emergency_access_recovery_initiated emergency_access_recovery_rejected emergency_access_recovery_reminder "
+         "emergency_access_recovery_timed_out incomplete_2fa_login invite_accepted invite_confirmed "
+         "new_device_logged_in protected_action pw_hint_none pw_hint_some recover_twofactor register_verify_email "
+         "send_2fa_removed_from_org send_emergency_access_invite send_org_invite send_single_org_removed_from_org "
+         "smtp_test sso_change_email twofactor_email verify_email welcome welcome_must_verify").split()
+
+
+def test_german_mails():
+    """Alle Mails auf Deutsch (Text und HTML), ohne englische Reste, Handlebars wie im Original."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mail_de", ROOT / "tools" / "vaultwarden-mail-de.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    directory = MODULE / "vorlagen" / "de" / "email"
+    names = {p.name for p in directory.iterdir()}
+    assert names == {f"{m}{ext}" for m in MAILS for ext in (".hbs", ".html.hbs")}
+    for name in sorted(names):
+        text = (directory / name).read_text()
+        assert tool.leftovers(text) == [], name
+        subject, sep, body = text.partition("<!---------------->")
+        assert sep and subject.strip(), name
+        partial = "{{> email/email_footer }}" if name.endswith(".html.hbs") else "{{> email/email_footer_text }}"
+        assert partial in body, name
+        assert text.count("{{") == text.count("}}"), name
+    welcome = (directory / "welcome.hbs").read_text()
+    assert welcome.startswith("Willkommen\n") and "Danke, dass Sie unter {{url}} ein Konto angelegt haben." in welcome
 
 
 def test_proxy_route():

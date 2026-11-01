@@ -71,6 +71,17 @@ Push-Benachrichtigungen an die Apps (über einen Dienst von Bitwarden) sind aus;
 
 **Admin-Seite:** `https://vault.<domain>/admin` über WireGuard bzw. aus dem Firmennetz, Token: `cat /var/lib/havora/secrets/vault_admin_token` (als root). Einstellungen, die dort gespeichert werden, landen in `/srv/hv/vault/data/config.json` und gehen der Antwortdatei vor; Einstellungen besser über die Antwortdatei ändern.
 
+## Branding und Sprache der Mails
+
+Übersicht und Rechtslage: `architektur/branding.md` in freehold-docs. Grundsätze (Thorsten, 2026-11-01): Logo nur auf den Seiten für Nutzer, nicht in der Admin-Seite (`/admin` bleibt Vaultwarden); die Software dahinter bleibt erkennbar.
+
+- **Web-Tresor** (mit `havora-branding`): eigenes CSS (`templates/scss/user.vaultwarden.scss.hbs`, Vaultwarden ab 1.33): Logo auf Anmeldeseite, Ladebildschirm und in der Seitenleiste, Farben Dämmerung/Nacht. Hell und dunkel: der Web-Tresor folgt in der Vorgabe dem Gerät und ist in den Einstellungen umschaltbar; das Logo gibt es für beide Modi. Fußzeile „Vaultwarden Web <version>“ und der Hinweis auf Bitwarden bleiben sichtbar.
+- **Mails** (mit `havora-branding`): Kopf mit Havora-Logo (`https://vault.<domain>/_havora/branding/logo-hell.png`), Fuß „Passwortsafe von Havora Workspace · auf Basis von Vaultwarden“ (Link zum Quellcode) statt des GitHub-Symbols.
+- **Sprache der Mails:** aus `customer.locale` (wie die Mails von Authelia in havora-identity): `de_*` deutsch, sonst die englischen von Vaultwarden. Die deutschen Vorlagen liegen fertig unter `module/vorlagen/de/email/`, erzeugt mit `tools/vaultwarden-mail-de.py <vaultwarden-quellen> module/vorlagen/de/email` aus den Vorlagen von Vaultwarden 1.37.4 (Anrede Sie, Dienstname „Passwortsafe“). Nach einem Minor-Update von Vaultwarden neu erzeugen; das Skript bricht ab, wenn englische Sätze übrig bleiben.
+- **Ablauf:** `havora apply` rendert die Branding-Vorlagen nach `/srv/hv/vault/branding/`. Beim Start stellt `bin/templates` (ExecStartPre) `templates/` (`TEMPLATES_FOLDER`) zusammen: deutsche Mails nach Sprache, Branding nur, wenn `/usr/share/havora/branding/web/` vorhanden ist. Ohne havora-branding und mit englischer Sprache bleibt Vaultwarden unverändert; wird havora-branding später installiert, wirkt es nach dem nächsten Neustart des Containers.
+- Bitwarden-Marken tauchen nicht auf. Favicon und Seitentitel des Web-Tresors lassen sich ohne Eingriff in den Code nicht ändern und bleiben die von Vaultwarden.
+- Kopf und Fuß ersetzen `email_header.hbs`, `email_footer.hbs` und `email_footer_text.hbs` aus Vaultwarden 1.37.4; nach einem Minor-Update prüfen.
+
 ## CrowdSec
 
 Der Parser `Dominic-Wagner/vaultwarden-logs` erkennt falsche Admin-Token, Passwörter (nur mit `vault.password_login`) und 2FA-Codes mit der Adresse des Clients, die Szenarien `vaultwarden-bf` und `vaultwarden-bf_user-enum` sperren nach fünf Versuchen in der Minute. Fehlversuche bei der SSO-Anmeldung zählt Authelia (eigene Sperre). Ein falsches Master-Passwort fällt nur im Client auf, der Server sieht es nicht.

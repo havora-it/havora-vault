@@ -127,3 +127,7 @@ Aufbau wie bei havora-proxy (Pebble als ACME-CA, Knot für DNS-01, Namespace `ex
 - **Push an die Apps** braucht den Relay-Dienst von Bitwarden (Installations-ID); bewusst aus.
 
 Lizenz: AGPL-3.0-or-later.
+
+## Dashboard
+
+Ab 0.6.0 meldet das Modul Kacheln für das Dashboard unter `start.<domain>/portal/` an (`portal` in `module.yaml`, Modulvertrag aus havora-core 0.61.0, Darstellung havora-proxy 0.17.0): Passwörter (Dienste), Bitwarden (Apps). Gäste sehen keine Kacheln.

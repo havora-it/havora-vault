@@ -146,7 +146,7 @@ def test_module_contract():
 def test_module_yaml_against_core_schema_shape():
     """Felder wie in schema/module.schema.json von havora-core 0.10 (ohne das private Repo)."""
     allowed = {"name", "package", "tier", "user", "subids", "datasets", "requires", "publish", "hostnames",
-               "oidc_clients", "databases", "smtp", "secrets", "healthchecks", "notices", "files", "quadlets", "enable", "status_checks"}
+               "oidc_clients", "databases", "smtp", "secrets", "healthchecks", "notices", "files", "quadlets", "enable", "status_checks", "portal"}
     assert set(META) <= allowed
     for notice in META["notices"]:
         assert set(notice) == {"when", "path", "message"} and re.fullmatch(r"[a-z0-9_/-]+", notice["path"])

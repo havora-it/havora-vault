@@ -56,6 +56,26 @@ notices:
     message: >-
       Anmeldung am Passwortsafe auch ohne SSO erlaubt (vault.password_login):
       E-Mail und Master-Passwort reichen, die 2FA von Authelia gilt dafür nicht
+# Kacheln im Dashboard start.<domain>/portal/ (havora-proxy >= 0.17.0,
+# Modulvertrag portal ab havora-core 0.61.0)
+portal:
+  - id: passwoerter
+    title: {de: Passwörter, en: Passwords}
+    description:
+      de: Passwörter sicher speichern und im Team teilen (Vaultwarden)
+      en: Store passwords securely and share them with your team (Vaultwarden)
+    host: vault
+    icon: vault
+    order: 40
+  - id: bitwarden
+    section: apps
+    title: Bitwarden
+    description:
+      de: Apps und Browser-Erweiterung für den Passwortsafe
+      en: Apps and browser extension for the password vault
+    url: https://bitwarden.com/download/
+    icon: download
+    order: 40
 files:
   # Einstellungen und Secrets (SSO-Client, Hash des Admin-Tokens, SMTP) als
   # Umgebung des Containers; Podman liest sie nur beim Start

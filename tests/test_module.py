@@ -453,7 +453,8 @@ def test_package_install_paths():
 STATUS = MODULE / "bin" / "status"
 
 
-def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=None, unit="active", alive=True):
+def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=None, unit="active", alive=True,
+               sync=None, now=None):
     import http.server
     import os
     import subprocess
@@ -464,6 +465,9 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
         (home / "vaultwarden.env").write_text(env_text)
     if config is not None:
         (home / "data" / "config.json").write_text(config if isinstance(config, str) else json.dumps(config))
+    if sync is not None:
+        (home / ".sync").mkdir()
+        (home / ".sync" / "state.json").write_text(json.dumps(sync))
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -483,6 +487,8 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
     try:
         env = dict(os.environ, HAVORA_HOME=str(home), HAVORA_MODULE="vault",
                    HAVORA_VAULT_URL=f"http://127.0.0.1:{port}", HAVORA_VAULT_UNIT_STATE=unit)
+        if now is not None:
+            env["HAVORA_VAULT_NOW"] = str(now)
         done = subprocess.run([str(STATUS)], capture_output=True, text=True, env=env, timeout=30)
     finally:
         if alive:
@@ -491,7 +497,7 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
     assert done.returncode == 0, done.stderr
     lines = done.stdout.splitlines()
     # Format von havora-core (MODULE_LINE): <zustand> "<name>" <metriken> <text>
-    assert len(lines) == 2
+    assert len(lines) == 3
     for text in lines:
         assert re.match(r'^[0-3] "[^"]+" - \S', text), text
     return {re.match(r'^\d "([^"]+)"', t)[1]: (int(t[0]), t) for t in lines}
@@ -537,3 +543,172 @@ def test_status_unreadable(tmp_path):
     result = run_status(tmp_path, env_text=None, config="{kaputt")
     assert result["Passwortsafe"][0] == 3
     assert result["Passwortsafe Einstellungen"][0] == 3
+
+
+def test_status_sync(tmp_path):
+    import datetime
+    assert run_status(tmp_path / "a")["Passwortsafe Abgleich"][0] == 0
+    when = datetime.datetime(2026, 11, 6, 12, 0, tzinfo=datetime.timezone.utc)
+    ok = {"time": when.isoformat(), "ok": True, "locked": [], "reactivated": []}
+    assert run_status(tmp_path / "b", sync=ok, now=when.timestamp() + 600)["Passwortsafe Abgleich"][0] == 0
+    stale = run_status(tmp_path / "c", sync=ok, now=when.timestamp() + 7200)["Passwortsafe Abgleich"]
+    assert stale[0] == 1 and "vor 120 min" in stale[1]
+    failed = run_status(tmp_path / "d", sync={"time": when.isoformat(), "ok": False, "error": "AD nicht lesbar"},
+                        now=when.timestamp())["Passwortsafe Abgleich"]
+    assert failed[0] == 1 and "AD nicht lesbar" in failed[1]
+
+
+# --- bin/sync: gesperrte AD-Konten (ADR 0034, A7/A8) -------------------------
+
+SYNC = MODULE / "bin" / "sync"
+LDIF = """# record 1
+dn: CN=Anna Alt,CN=Users,DC=ad,DC=muster,DC=de
+sAMAccountName: anna.alt
+mail: Anna.Alt@muster.de
+userAccountControl: {anna}
+
+dn: CN=Ben,CN=Users,DC=ad,DC=muster,DC=de
+sAMAccountName: ben
+mail: ben@muster.de
+userAccountControl: 512
+
+dn: CN=Ohne Mail,CN=Users,DC=ad,DC=muster,DC=de
+sAMAccountName: ohne.mail
+userAccountControl: 514
+"""
+
+
+class FakeVaultwarden:
+    """Admin-API von Vaultwarden: Anmeldung per Formular, Cookie VW_ADMIN, /admin/users, POST …/disable|enable."""
+
+    def __init__(self):
+        import http.server
+        import threading
+        self.users = [{"id": "u-anna", "email": "anna.alt@muster.de", "userEnabled": True},
+                      {"id": "u-ben", "email": "ben@muster.de", "userEnabled": True},
+                      {"id": "u-hand", "email": "hand@muster.de", "userEnabled": False}]
+        self.calls = []
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def reply(self, code, body=b"", cookie=None):
+                self.send_response(code)
+                if cookie:
+                    self.send_header("Set-Cookie", cookie)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+                fake.calls.append(("POST", self.path, body))
+                if self.path == "/admin":
+                    if body == "token=geheim":
+                        return self.reply(200, b"<html>", "VW_ADMIN=x; Path=/admin; HttpOnly")
+                    return self.reply(401, b"<html>")
+                if "VW_ADMIN=x" not in (self.headers.get("Cookie") or ""):
+                    return self.reply(401)
+                assert self.headers.get("Content-Type") == "application/json"
+                _, _, _, uid, action = self.path.split("/")
+                for user in fake.users:
+                    if user["id"] == uid:
+                        user["userEnabled"] = action == "enable"
+                self.reply(200)
+
+            def do_GET(self):
+                fake.calls.append(("GET", self.path, ""))
+                if "VW_ADMIN=x" not in (self.headers.get("Cookie") or ""):
+                    return self.reply(401)
+                self.reply(200, json.dumps(fake.users).encode())
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def vaultwarden(tmp_path):
+    fake = FakeVaultwarden()
+    yield fake
+    fake.close()
+
+
+def run_sync(tmp_path, fake, anna=514, token="geheim", ldif=None):
+    import os
+    import subprocess
+    (tmp_path / "ldif").write_text(ldif if ldif is not None else LDIF.format(anna=anna))
+    samba = tmp_path / "samba"
+    samba.write_text('#!/bin/sh\necho "$*" >>"$LOG"\ncat "$LDIF"\n')
+    samba.chmod(0o755)
+    (tmp_path / "token").write_text(token + "\n")
+    env = dict(os.environ, HAVORA_SAMBA_EXEC=str(samba), HAVORA_VAULT_HOME=str(tmp_path / "home"),
+               HAVORA_VAULT_URL=fake.url, HAVORA_VAULT_TOKEN_FILE=str(tmp_path / "token"),
+               LDIF=str(tmp_path / "ldif"), LOG=str(tmp_path / "log"))
+    (tmp_path / "home").mkdir(exist_ok=True)
+    return subprocess.run([str(SYNC)], capture_output=True, text=True, env=env, timeout=30)
+
+
+def state(tmp_path, name):
+    return json.loads((tmp_path / "home" / ".sync" / name).read_text())
+
+
+def test_sync_locks_and_reactivates(tmp_path, vaultwarden):
+    done = run_sync(tmp_path, vaultwarden)
+    assert done.returncode == 0, done.stderr
+    assert "ldbsearch -H /var/lib/samba/private/sam.ldb (sAMAccountType=805306368)" in (tmp_path / "log").read_text()
+    posts = [c[1] for c in vaultwarden.calls if c[0] == "POST" and c[1] != "/admin"]
+    assert posts == ["/admin/users/u-anna/disable"]
+    assert state(tmp_path, "locked.json") == [{"id": "u-anna", "email": "anna.alt@muster.de", "ad": "anna.alt"}]
+    assert state(tmp_path, "state.json")["ok"] and "gesperrt: anna.alt" in done.stdout
+    assert oct((tmp_path / "home" / ".sync").stat().st_mode & 0o777) == "0o700"
+    # Nichts Neues: keine Anmeldung an der Admin-Seite (Ratenbegrenzung)
+    vaultwarden.calls.clear()
+    assert run_sync(tmp_path, vaultwarden).returncode == 0
+    assert vaultwarden.calls == []
+    # AD-Konto wieder frei: Konto wieder frei, von Hand gesperrtes bleibt
+    done = run_sync(tmp_path, vaultwarden, anna=512)
+    assert done.returncode == 0, done.stderr
+    posts = [c[1] for c in vaultwarden.calls if c[0] == "POST" and c[1] != "/admin"]
+    assert posts == ["/admin/users/u-anna/enable"]
+    assert state(tmp_path, "locked.json") == []
+    assert [u["userEnabled"] for u in vaultwarden.users] == [True, True, False]
+
+
+def test_sync_keeps_lock_when_ad_account_gone(tmp_path, vaultwarden):
+    assert run_sync(tmp_path, vaultwarden).returncode == 0
+    without_anna = "dn: CN=Ben" + LDIF.split("dn: CN=Ben")[1]
+    vaultwarden.calls.clear()
+    assert run_sync(tmp_path, vaultwarden, ldif=without_anna).returncode == 0
+    assert vaultwarden.calls == []
+    assert state(tmp_path, "locked.json")[0]["id"] == "u-anna"
+    assert vaultwarden.users[0]["userEnabled"] is False
+
+
+def test_sync_wrong_token_and_ad_down(tmp_path, vaultwarden):
+    done = run_sync(tmp_path, vaultwarden, token="falsch")
+    assert done.returncode == 1 and "abgewiesen" in done.stderr
+    assert state(tmp_path, "state.json")["ok"] is False
+    assert not (tmp_path / "home" / ".sync" / "locked.json").exists()
+    (tmp_path / "samba").write_text("#!/bin/sh\necho kein DC >&2\nexit 1\n")
+    import os
+    import subprocess
+    env = dict(os.environ, HAVORA_SAMBA_EXEC=str(tmp_path / "samba"), HAVORA_VAULT_HOME=str(tmp_path / "home"),
+               HAVORA_VAULT_URL=vaultwarden.url, HAVORA_VAULT_TOKEN_FILE=str(tmp_path / "token"))
+    vaultwarden.calls.clear()
+    done = subprocess.run([str(SYNC)], capture_output=True, text=True, env=env, timeout=30)
+    assert done.returncode == 1 and "AD nicht lesbar" in done.stderr and vaultwarden.calls == []
+
+
+def test_sync_units():
+    rules = (ROOT / "debian" / "rules").read_text()
+    assert "--name=havora-vault-sync --no-enable" in rules
+    assert META["enable"] == ["havora-vault-sync.timer"]
+    timer = (ROOT / "debian" / "havora-vault.havora-vault-sync.timer").read_text()
+    assert "OnUnitActiveSec=15min" in timer

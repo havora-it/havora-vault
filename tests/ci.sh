@@ -33,4 +33,7 @@ for f in module.yaml schema.json crowdsec/hub.txt quadlet/havora-vault-vaultward
 done
 test -x /usr/share/havora/modules/vault/bin/status
 test -x /usr/share/havora/modules/vault/bin/templates
+test -x /usr/share/havora/modules/vault/bin/sync
+test -f /usr/lib/systemd/system/havora-vault-sync.service
+test -f /usr/lib/systemd/system/havora-vault-sync.timer
 echo "Installationstest OK"

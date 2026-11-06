@@ -1,0 +1,12 @@
+[Unit]
+Description=Havora Workspace: Passwortsafe regelmäßig mit dem AD abgleichen
+
+[Timer]
+OnActiveSec=1min
+OnBootSec=5min
+# 15 min: gesperrte AD-Konten verlieren ihre Sitzungen bald (ADR 0034)
+OnUnitActiveSec=15min
+Unit=havora-vault-sync.service
+
+[Install]
+WantedBy=timers.target

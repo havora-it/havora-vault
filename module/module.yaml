@@ -125,3 +125,7 @@ files:
     reload: [havora-crowdsec-sync.service, crowdsec.service]
 quadlets:
   - file: havora-vault-vaultwarden.container
+# Abgleich mit dem AD (bin/sync, root): sperrt Konten gesperrter AD-Nutzer
+# und beendet ihre Sitzungen (ADR 0034, A7/A8)
+enable:
+  - havora-vault-sync.timer

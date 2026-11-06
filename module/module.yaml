@@ -57,7 +57,7 @@ notices:
       Anmeldung am Passwortsafe auch ohne SSO erlaubt (vault.password_login):
       E-Mail und Master-Passwort reichen, die 2FA von Authelia gilt dafür nicht
 # Kacheln im Dashboard start.<domain>/portal/ (havora-proxy >= 0.17.0,
-# Modulvertrag portal ab havora-core 0.61.0)
+# Modulvertrag portal ab havora-core 0.66.0)
 portal:
   - id: passwoerter
     title: {de: Passwörter, en: Passwords}

@@ -6,6 +6,9 @@ Eine Zeile je Dienst im Format des Checkmk-Local-Checks ohne Präfix:
 <zustand> "<name>" <metriken> <text>. Nur lesend, läuft als root (Checkmk)
 bzw. als Aufrufer von havora status.
 
+Passwortsafe Abgleich: letzter Lauf von bin/sync (gesperrte AD-Konten)
+erfolgreich und jünger als eine Stunde, sonst WARN.
+
 Passwortsafe: Container aktiv (systemd des Dienstnutzers), /alive über
 127.0.0.1:8222 erreichbar, SSO eingeschaltet (vaultwarden.env, nicht von
 config.json überstimmt). Passwortsafe Einstellungen: WARN, sobald die
@@ -15,6 +18,7 @@ Umgebung: HAVORA_HOME (Standard /srv/hv/vault); für Tests
 HAVORA_VAULT_URL (Standard http://127.0.0.1:8222) und HAVORA_VAULT_UNIT_STATE
 (ersetzt die Abfrage bei systemd).
 """
+import datetime
 import json
 import os
 import subprocess
@@ -142,6 +146,30 @@ def load(reader):
         return e
 
 
+def sync_state():
+    path = os.path.join(HOME, ".sync", "state.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+    except FileNotFoundError:
+        return OK, "noch kein Lauf (havora-vault-sync.timer)"
+    except (OSError, ValueError) as e:
+        return UNKNOWN, f"{path} nicht lesbar ({e})"
+    if not state.get("ok"):
+        return WARN, (f"letzter Lauf gescheitert: {state.get('error', '?')}; gesperrte AD-Konten behalten ihre "
+                      "Sitzungen im Passwortsafe (journalctl -u havora-vault-sync)")
+    try:
+        when = datetime.datetime.fromisoformat(state["time"])
+        now = datetime.datetime.fromtimestamp(float(os.environ.get("HAVORA_VAULT_NOW") or
+                                                    datetime.datetime.now().timestamp()), datetime.timezone.utc)
+        age = (now - when).total_seconds()
+    except (KeyError, ValueError, TypeError):
+        return UNKNOWN, f"{path} ohne gültige Zeit"
+    if age > 3600:
+        return WARN, f"letzter erfolgreicher Lauf vor {int(age // 60)} min (systemctl status havora-vault-sync.timer)"
+    return OK, "gesperrte AD-Konten abgeglichen, letzter Lauf vor " + f"{max(0, int(age // 60))} min"
+
+
 def main():
     env = load(read_env)
     config = load(read_config_json)
@@ -149,6 +177,8 @@ def main():
     line(state, "Passwortsafe", text)
     state, text = settings(env, config)
     line(state, "Passwortsafe Einstellungen", text)
+    state, text = sync_state()
+    line(state, "Passwortsafe Abgleich", text)
 
 
 if __name__ == "__main__":

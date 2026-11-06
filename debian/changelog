@@ -1,3 +1,19 @@
+havora-vault (0.7.0) unstable; urgency=medium
+
+  * Abgleich gesperrter AD-Konten (ADR 0034, A7/A8): bin/sync
+    (havora-vault-sync.timer, alle 15 min, root) liest die Nutzerkonten aus
+    dem AD und sperrt in Vaultwarden Konten mit der Mailadresse eines
+    gesperrten AD-Kontos über die Admin-API (disable: Geräte und Sitzungen
+    beendet, Apps abgemeldet). Wieder freigegebene AD-Konten werden wieder
+    entsperrt, wenn der Abgleich sie gesperrt hatte
+    (/srv/hv/vault/.sync/locked.json); von Hand gesperrte bleiben gesperrt.
+    An der Admin-Seite meldet er sich nur an, wenn sich etwas geändert hat
+    (Ratenbegrenzung 3 Anmeldungen in 5 min).
+  * havora status: neuer Dienst „Passwortsafe Abgleich“ (WARN bei
+    gescheitertem oder über eine Stunde altem Lauf).
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 06 Nov 2026 16:00:00 +0100
+
 havora-vault (0.6.0) unstable; urgency=medium
 
   * Kacheln für das Dashboard unter start.<domain> (Modulvertrag portal,

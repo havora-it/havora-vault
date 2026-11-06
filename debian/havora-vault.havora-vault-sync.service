@@ -1,0 +1,18 @@
+[Unit]
+Description=Havora Workspace: Passwortsafe mit gesperrten AD-Konten abgleichen
+After=havora-unlock.service
+# Nur mit entsperrten Daten (Home von hv-vault, AD)
+ConditionPathIsMountPoint=/srv/hv/vault
+ConditionPathExists=/var/lib/havora/secrets/vault_admin_token
+StartLimitIntervalSec=1h
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/havora/modules/vault/bin/sync
+TimeoutStartSec=300
+# Gescheiterter Lauf (z. B. Vaultwarden startet gerade): nach zwei Minuten
+# noch einmal statt erst mit dem nächsten Timer-Lauf. Nicht schneller: Die
+# Admin-Seite lässt nur drei Anmeldungen in fünf Minuten zu
+Restart=on-failure
+RestartSec=2min

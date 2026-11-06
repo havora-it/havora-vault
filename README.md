@@ -63,11 +63,13 @@ vault:
 | `SIGNUPS_ALLOWED` | `false` | keine Selbstregistrierung (`/identity/accounts/register/…` wird abgewiesen) |
 | `SSO_SIGNUPS_ALLOWED` | `true` | wer sich bei Authelia anmelden darf (AD-Nutzer), bekommt bei der ersten Anmeldung ein Konto und legt sein Master-Passwort fest (mindestens 12 Zeichen, Stärke 3) |
 | `SSO_SIGNUPS_MATCH_EMAIL` | `true` | ein vorhandenes Konto mit derselben Adresse wird verknüpft (Authelia meldet die AD-Adresse als bestätigt) |
-| `SSO_AUTH_ONLY_NOT_SESSION` | `true` | SSO nur für die Anmeldung; die Sitzung führt Vaultwarden. Sonst endete sie mit dem Access-Token von Authelia nach einer Stunde, auch in den Apps. Ein gesperrtes AD-Konto kann sich nicht neu anmelden, laufende Sitzungen beendet die Admin-Seite (Nutzer → Sitzungen beenden). |
+| `SSO_AUTH_ONLY_NOT_SESSION` | `true` | SSO nur für die Anmeldung; die Sitzung führt Vaultwarden. Sonst endete sie mit dem Access-Token von Authelia nach einer Stunde, auch in den Apps. Ein gesperrtes AD-Konto kann sich nicht neu anmelden; laufende Sitzungen beendet der Abgleich gesperrter AD-Konten (siehe unten). |
 | `PASSWORD_HINTS_ALLOWED` | `false` | keine Passwort-Hinweise |
 | `IP_HEADER` | `X-Forwarded-For` | echte Adresse des Clients (für Sperren und CrowdSec), nur von nicht öffentlichen Adressen angenommen |
 
 Push-Benachrichtigungen an die Apps (über einen Dienst von Bitwarden) sind aus; die Apps synchronisieren beim Öffnen. Die Website-Icons lädt Vaultwarden selbst (`ICON_SERVICE=internal`).
+
+**Gesperrte AD-Konten** (ADR 0034, A7/A8): `bin/sync` (`havora-vault-sync.timer`, alle 15 min, root) liest die Nutzerkonten aus dem AD (`havora-samba-exec ldbsearch`) und sperrt in Vaultwarden jedes Konto mit der Mailadresse eines gesperrten AD-Kontos über die Admin-API (`/admin/users/<id>/disable`): Alle Geräte und Sitzungen enden, Apps und Browser-Erweiterung sind abgemeldet, eine neue Anmeldung geht nicht. Der Tresor bleibt unverändert. Wen der Abgleich gesperrt hat, steht in `/srv/hv/vault/.sync/locked.json`; ist das AD-Konto wieder frei, entsperrt er das Konto wieder (Apps melden sich neu an). Von Hand auf der Admin-Seite gesperrte Konten bleiben gesperrt. An der Admin-Seite meldet sich der Abgleich nur an, wenn seit dem letzten Lauf ein AD-Konto gesperrt oder freigegeben wurde (`.sync/checked.json`), weil Vaultwarden nur drei Anmeldungen in fünf Minuten zulässt. Ist das AD nicht lesbar, ändert der Lauf nichts. Ergebnis in `.sync/state.json`, Dienst „Passwortsafe Abgleich“ in `havora status`.
 
 **Admin-Seite:** `https://vault.<domain>/admin` über WireGuard bzw. aus dem Firmennetz, Token: `cat /var/lib/havora/secrets/vault_admin_token` (als root). Einstellungen, die dort gespeichert werden, landen in `/srv/hv/vault/data/config.json` und gehen der Antwortdatei vor; Einstellungen besser über die Antwortdatei ändern.
 

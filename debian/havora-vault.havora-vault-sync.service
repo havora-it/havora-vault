@@ -16,3 +16,6 @@ TimeoutStartSec=300
 # Admin-Seite lässt nur drei Anmeldungen in fünf Minuten zu
 Restart=on-failure
 RestartSec=2min
+# Zustand von bin/sync (bis 0.7.1 unter /srv/hv/vault/.sync)
+StateDirectory=havora-vault
+StateDirectoryMode=0700

@@ -466,8 +466,8 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
     if config is not None:
         (home / "data" / "config.json").write_text(config if isinstance(config, str) else json.dumps(config))
     if sync is not None:
-        (home / ".sync").mkdir()
-        (home / ".sync" / "state.json").write_text(json.dumps(sync))
+        (tmp_path / "state").mkdir()
+        (tmp_path / "state" / "state.json").write_text(json.dumps(sync))
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -485,7 +485,7 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
     else:
         server.server_close()
     try:
-        env = dict(os.environ, HAVORA_HOME=str(home), HAVORA_MODULE="vault",
+        env = dict(os.environ, HAVORA_HOME=str(home), HAVORA_MODULE="vault", HAVORA_VAULT_STATE=str(tmp_path / "state"),
                    HAVORA_VAULT_URL=f"http://127.0.0.1:{port}", HAVORA_VAULT_UNIT_STATE=unit)
         if now is not None:
             env["HAVORA_VAULT_NOW"] = str(now)
@@ -649,6 +649,7 @@ def run_sync(tmp_path, fake, anna=514, token="geheim", ldif=None):
     samba.chmod(0o755)
     (tmp_path / "token").write_text(token + "\n")
     env = dict(os.environ, HAVORA_SAMBA_EXEC=str(samba), HAVORA_VAULT_HOME=str(tmp_path / "home"),
+               HAVORA_VAULT_STATE=str(tmp_path / "state"),
                HAVORA_VAULT_URL=fake.url, HAVORA_VAULT_TOKEN_FILE=str(tmp_path / "token"),
                LDIF=str(tmp_path / "ldif"), LOG=str(tmp_path / "log"))
     (tmp_path / "home").mkdir(exist_ok=True)
@@ -656,7 +657,7 @@ def run_sync(tmp_path, fake, anna=514, token="geheim", ldif=None):
 
 
 def state(tmp_path, name):
-    return json.loads((tmp_path / "home" / ".sync" / name).read_text())
+    return json.loads((tmp_path / "state" / name).read_text())
 
 
 def test_sync_locks_and_reactivates(tmp_path, vaultwarden):
@@ -667,7 +668,8 @@ def test_sync_locks_and_reactivates(tmp_path, vaultwarden):
     assert posts == ["/admin/users/u-anna/disable"]
     assert state(tmp_path, "locked.json") == [{"id": "u-anna", "email": "anna.alt@muster.de", "ad": "anna.alt"}]
     assert state(tmp_path, "state.json")["ok"] and "gesperrt: anna.alt" in done.stdout
-    assert oct((tmp_path / "home" / ".sync").stat().st_mode & 0o777) == "0o700"
+    assert oct((tmp_path / "state").stat().st_mode & 0o777) == "0o700"
+    assert not (tmp_path / "home" / ".sync").exists()
     # Nichts Neues: keine Anmeldung an der Admin-Seite (Ratenbegrenzung)
     vaultwarden.calls.clear()
     assert run_sync(tmp_path, vaultwarden).returncode == 0
@@ -695,11 +697,12 @@ def test_sync_wrong_token_and_ad_down(tmp_path, vaultwarden):
     done = run_sync(tmp_path, vaultwarden, token="falsch")
     assert done.returncode == 1 and "abgewiesen" in done.stderr
     assert state(tmp_path, "state.json")["ok"] is False
-    assert not (tmp_path / "home" / ".sync" / "locked.json").exists()
+    assert not (tmp_path / "state" / "locked.json").exists()
     (tmp_path / "samba").write_text("#!/bin/sh\necho kein DC >&2\nexit 1\n")
     import os
     import subprocess
     env = dict(os.environ, HAVORA_SAMBA_EXEC=str(tmp_path / "samba"), HAVORA_VAULT_HOME=str(tmp_path / "home"),
+               HAVORA_VAULT_STATE=str(tmp_path / "state"),
                HAVORA_VAULT_URL=vaultwarden.url, HAVORA_VAULT_TOKEN_FILE=str(tmp_path / "token"))
     vaultwarden.calls.clear()
     done = subprocess.run([str(SYNC)], capture_output=True, text=True, env=env, timeout=30)

@@ -26,6 +26,8 @@ import urllib.request
 
 OK, WARN, CRIT, UNKNOWN = 0, 1, 2, 3
 HOME = os.environ.get("HAVORA_HOME") or "/srv/hv/vault"
+# Zustand von bin/sync (root, 0700)
+STATE_DIR = os.environ.get("HAVORA_VAULT_STATE") or "/var/lib/havora-vault"
 URL = os.environ.get("HAVORA_VAULT_URL", "http://127.0.0.1:8222")
 UNIT = "havora-vault-vaultwarden.service"
 USER = "hv-vault"
@@ -147,7 +149,7 @@ def load(reader):
 
 
 def sync_state():
-    path = os.path.join(HOME, ".sync", "state.json")
+    path = os.path.join(STATE_DIR, "state.json")
     try:
         with open(path, encoding="utf-8") as f:
             state = json.load(f)

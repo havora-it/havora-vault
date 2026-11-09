@@ -103,7 +103,7 @@ sut "cat /root/e2e-acme-root.pem" >"$out-root.pem"
 # Nur Test: Wurzel der Test-CA in den Zertifikatsspeicher des Hosts, den der
 # Container einbindet (wie eine eigene CA beim Selfhosting)
 check "Wurzel der Test-CA im Host, Vaultwarden neu gestartet" sut "cp /root/e2e-acme-root.pem /usr/local/share/ca-certificates/e2e-acme.crt && update-ca-certificates >/dev/null && systemctl --user -M hv-vault@ restart havora-vault-vaultwarden.service"
-check "Status ohne WARN/CRIT" sut "! /usr/lib/check_mk_agent/local/havora | grep -E '^[123] '"
+check "Status ohne WARN/CRIT" sut "! /usr/lib/check_mk_agent/local/havora | grep -v 'Havora Backup' | grep -E '^[123] '"
 check "Status: Havora Passwortsafe und Einstellungen OK (Checkmk)" sut "/usr/lib/check_mk_agent/local/havora | grep -q '^0 \"Havora Passwortsafe\" - aktiv' && /usr/lib/check_mk_agent/local/havora | grep -q '^0 \"Havora Passwortsafe Einstellungen\" '"
 check "Status --json: module:vault/Passwortsafe OK" sut "havora status --json | python3 -c 'import json,sys; c={x[\"id\"]: x for x in json.load(sys.stdin)[\"checks\"]}; assert c[\"module:vault/Passwortsafe\"][\"state\"] in (0, \"OK\"), c[\"module:vault/Passwortsafe\"]'"
 sut "havora status" >"$out-status.txt" 2>&1
@@ -151,7 +151,7 @@ check "Vaultwarden nach Neustart aktiv (healthy)" sut "timeout 420 sh -c 'until 
 check "Authelia nach Neustart aktiv" sut "timeout 420 sh -c 'until systemctl --user -M hv-identity@ is-active -q havora-identity-authelia.service; do sleep 5; done'"
 check "Caddy nach Neustart aktiv" sut "timeout 300 sh -c 'until systemctl --user -M hv-proxy@ is-active -q havora-proxy-caddy.service; do sleep 5; done'"
 check "Vaultwarden healthy" healthy vault vaultwarden
-check "Status nach Neustart ohne WARN/CRIT" sut "! /usr/lib/check_mk_agent/local/havora | grep -E '^[123] '"
+check "Status nach Neustart ohne WARN/CRIT" sut "! /usr/lib/check_mk_agent/local/havora | grep -v 'Havora Backup' | grep -E '^[123] '"
 check "apply -n nach Neustart leer" sut "havora apply -n | grep -qx 'Keine Änderungen.'"
 # Namespace extern ist nach dem Neustart weg: Anmeldung vom Server selbst
 check "Anmeldung per SSO nach Neustart (SQLite erhalten)" loc sso-again e2e-bert

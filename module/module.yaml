@@ -20,8 +20,30 @@ datasets:
 # identity: Authelia als OIDC-Provider; proxy: vault.<domain> und Weg zu
 # sso.<domain>
 requires: [host, identity, proxy]
-# vault.<domain> (öffentlich); übersteuerbar mit domain.hostnames.vault
-hostnames: [vault]
+# Erreichbarkeit (ADR 0042, havora-core >= 0.120.0): vault.<domain>,
+# übersteuerbar mit domain.hostnames.vault; Standard intern. /admin bleibt
+# immer intern (Template, import havora-only-internal).
+exposure:
+  - id: web
+    class: optional
+    default: internal
+    hostnames: [vault]
+    needs: [identity.sso]
+    label: {de: Passwortsafe (Vaultwarden), en: Password manager (Vaultwarden)}
+    reason:
+      de: Bitwarden-Apps und Browser-Erweiterung synchronisieren ohne VPN
+      en: Bitwarden apps and browser extension sync without VPN
+    if_internal:
+      de: >-
+        Apps synchronisieren nur im Büro bzw. über VPN; der Offline-Tresor
+        bleibt lesbar.
+      en: >-
+        Apps only sync in the office or via VPN; the offline vault stays
+        readable.
+    paths:
+      - path: /admin
+        zone: internal
+        reason: {de: Admin-Seite von Vaultwarden, en: Vaultwarden admin page}
 oidc_clients:
   # Secret oidc_vault; Redirect-URI fest in Vaultwarden
   - id: vault

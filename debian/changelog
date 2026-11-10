@@ -1,3 +1,17 @@
+havora-vault (0.9.0) unstable; urgency=medium
+
+  * Erreichbarkeit nach ADR 0042: exposure vault.web (vault.<domain>)
+    statt hostnames, Klasse optional, Standard intern, needs
+    identity.sso. Öffentlich mit havora exposure set vault.web public.
+    Caddy über import havora-{{ visibility('vault') }}.
+  * /admin immer intern über den Baustein havora-only-internal von
+    havora-proxy (>= 0.24.0) statt eigener remote_ip-Liste: Damit gelten
+    auch die Netze der internen Karten und die Adressen des Servers.
+  * Depends havora-core (>= 0.120.0), havora-proxy (>= 0.24.0).
+  * VM-E2E: access.exposure vault.web public (prüft von außen).
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Tue, 10 Nov 2026 13:50:30 +0100
+
 havora-vault (0.8.0) unstable; urgency=medium
 
   * Zustand des Abgleichs (locked.json, checked.json, state.json) zieht aus

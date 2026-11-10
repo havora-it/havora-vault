@@ -93,8 +93,17 @@ def env(directory, config):
     e.filters["argon2id"] = argon2id
     e.globals.update(config=config, facts=FACTS, module=META, home="/srv/hv/vault", hostname=hostname,
                      secret=lambda name: f"geheim-{name}", oidc_clients=[], ldap_accounts=[],
-                     smtp=smtp_helper(config, "vault"), smtp_local=lambda: "mail" in config)
+                     smtp=smtp_helper(config, "vault"), smtp_local=lambda: "mail" in config,
+                     visibility=fake_visibility(config))
     return e
+
+
+def fake_visibility(config):
+    """Nachbau von visibility() (havora-core >= 0.109.0): vault.web, Standard intern."""
+    def visibility(label):
+        assert label == "vault", label
+        return ((config.get("access") or {}).get("exposure") or {}).get("vault.web", "internal")
+    return visibility
 
 
 def render(name, config=None, quadlet=False):
@@ -129,7 +138,9 @@ def test_module_contract():
     assert META["name"] == "vault" and META["package"] == "havora-vault" and META["tier"] == "base"
     assert META["user"] == "hv-vault"
     assert META["requires"] == ["host", "identity", "proxy"]
-    assert META["hostnames"] == ["vault"]
+    # Namen nur unter exposure (ADR 0042)
+    assert "hostnames" not in META and "internal_hostnames" not in META
+    assert [(e["id"], e["class"], e["hostnames"]) for e in META["exposure"]] == [("web", "optional", ["vault"])]
     datasets = {d["name"]: d.get("properties", {}) for d in META["datasets"]}
     assert datasets == {"vault": {}, "vault/data": {"recordsize": "16K"}, "vault/files": {"recordsize": "1M"}}
     assert META["secrets"] == [{"name": "vault_admin_token", "type": "token"}]
@@ -145,7 +156,7 @@ def test_module_contract():
 
 def test_module_yaml_against_core_schema_shape():
     """Felder wie in schema/module.schema.json von havora-core 0.10 (ohne das private Repo)."""
-    allowed = {"name", "package", "tier", "user", "subids", "datasets", "requires", "publish", "hostnames",
+    allowed = {"name", "package", "tier", "user", "subids", "datasets", "requires", "publish", "hostnames", "exposure",
                "oidc_clients", "databases", "smtp", "secrets", "healthchecks", "notices", "files", "quadlets", "enable", "status_checks", "portal"}
     assert set(META) <= allowed
     for notice in META["notices"]:
@@ -407,17 +418,35 @@ def test_german_mails():
     assert welcome.startswith("Willkommen\n") and "Danke, dass Sie unter {{url}} ein Konto angelegt haben." in welcome
 
 
-def test_proxy_route():
-    route = render("proxy.caddy.j2")
+@pytest.mark.parametrize("visibility", ["internal", "public"])
+def test_proxy_route(visibility):
+    config = copy.deepcopy(CONFIG)
+    if visibility == "public":
+        config["access"]["exposure"] = {"vault.web": "public"}
+    route = render("proxy.caddy.j2", config)
     assert route.startswith("# Von havora verwaltet")
-    assert "vault.muster.de {\n\timport havora-public\n" in route
+    assert f"vault.muster.de {{\n\timport havora-{visibility}\n" in route
+    # /admin immer intern, auch wenn der Dienst öffentlich ist (Baustein von havora-proxy >= 0.24.0)
     assert "@vault_admin path /admin /admin/*" in route
-    assert ("@vault_external not remote_ip 10.77.0.0/24 192.168.10.0/24 fd00:1::/64 127.0.0.0/8 ::1\n"
-            in route)
-    assert 'error @vault_external "nur intern erreichbar" 403' in route
+    admin = route[route.index("handle @vault_admin {"):]
+    assert admin.index("import havora-only-internal") < admin.index("reverse_proxy 127.0.0.1:8222")
+    assert "remote_ip" not in route
     assert route.count("reverse_proxy 127.0.0.1:8222") == 2
     # Klammern ausgeglichen (Caddyfile)
     assert route.count("{") == route.count("}")
+
+
+def test_exposure_declaration():
+    (web,) = META["exposure"]
+    assert web.get("default", "internal") == "internal" and web["needs"] == ["identity.sso"]
+    for key in ("label", "reason", "if_internal"):
+        assert web[key]["de"] and web[key]["en"]
+    assert web["paths"][0]["path"] == "/admin" and web["paths"][0]["zone"] == "internal"
+
+
+def test_module_lint_with_core():
+    modules = pytest.importorskip("havora.modules")
+    assert modules.lint_module(MODULE) == []
 
 
 def test_acquis_and_hub():

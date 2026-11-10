@@ -474,7 +474,7 @@ def test_package_install_paths():
     install = (ROOT / "debian" / "havora-vault.install").read_text().split()
     assert install == ["module/*", "usr/share/havora/modules/vault"]
     control = (ROOT / "debian" / "control").read_text()
-    assert "python3-argon2" in control and "havora-core (>= 0.79.0)" in control
+    assert "python3-argon2" in control and "havora-core (>= 0.120.0)" in control
 
 
 # --- havora status (module.yaml: status_checks) -------------------------------
@@ -535,7 +535,7 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
 def test_status_checks():
     assert META["status_checks"] == [{"run": "bin/status"}]
     assert STATUS.stat().st_mode & 0o111
-    assert "havora-core (>= 0.79.0)" in (ROOT / "debian" / "control").read_text()
+    assert "havora-core (>= 0.120.0)" in (ROOT / "debian" / "control").read_text()
 
 
 def test_status_ok(tmp_path):

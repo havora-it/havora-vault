@@ -6,7 +6,7 @@ Passwortsafe von Havora Workspace, Modul `vault` für `havora` (Minimalausstattu
 
 Stand 0.1.0:
 - Vaultwarden läuft rootless im Container `havora-vault-vaultwarden` des Dienstnutzers `hv-vault`, nur auf `127.0.0.1:8222`.
-- Öffentlich unter `vault.<domain>` über havora-proxy; die Admin-Seite `/admin` nur über WireGuard, `access.internal_networks` und vom Server selbst.
+- Unter `vault.<domain>` über havora-proxy, Standard **intern** (ADR 0042, ab 0.9.0: `exposure` `vault.web`, Klasse `optional`); öffentlich mit `havora exposure set vault.web public` (zieht das SSO mit). Intern synchronisieren die Apps nur im Büro bzw. über VPN, der Offline-Tresor bleibt lesbar. Die Admin-Seite `/admin` bleibt immer intern (`import havora-only-internal`, havora-proxy >= 0.24.0: WireGuard, interne Netze und Karten, der Server selbst).
 - Anmeldung per SSO über Authelia (havora-identity, 2FA Pflicht), entschlüsselt wird mit dem Master-Passwort.
 - Keine Selbstregistrierung: AD-Nutzer bekommen ihr Konto bei der ersten Anmeldung per SSO.
 - SMTP-Relay aus der Antwortdatei, SQLite auf eigenem Dataset, Fehlversuche für CrowdSec.

@@ -11,7 +11,7 @@ Rules-Requires-Root: no
 
 Package: havora-vault
 Architecture: all
-Depends: havora-core (>= 0.79.0), havora-host (>= 0.5.0), podman, python3, python3-argon2, ${misc:Depends}
+Depends: havora-core (>= 0.120.0), havora-host (>= 0.5.0), havora-proxy (>= 0.24.0), podman, python3, python3-argon2, ${misc:Depends}
 Description: Havora Workspace – Passwortsafe (Vaultwarden)
  Passwortsafe auf Basis von Vaultwarden, kompatibel mit Bitwarden-Clients
  (Browser, Desktop, Apps), rootless im Container des Dienstnutzers

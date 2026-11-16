@@ -1,30 +1,30 @@
 """Modul vault: Vertrag, Schema, Templates und Quadlet.
 
-Rendert wie havora-core (Jinja2, StrictUndefined, gleiche Globals und
-Filter), aber ohne dessen Paket: Die CI darf das private freehold-core nicht
-lesen. Gegen das echte havora-core rendert tests/render.py (lokal).
+Rendert mit dem echten havora-core über das gemeinsame Testkit
+(havora_testkit aus freehold-core, ADR 0045): gleiche Globals, Filter und
+Fehler wie havora apply, ohne Nachbau im Repo.
 """
-import configparser
 import copy
-import hashlib
-import ipaddress
 import json
 import re
 from pathlib import Path
 
-import jinja2
 import jsonschema
 import pytest
 import yaml
 
+from havora.errors import HavoraError
+from havora_testkit import ModuleUnderTest, quadlet as quadlets, require_api
+
+require_api(1)
 ROOT = Path(__file__).resolve().parent.parent
 MODULE = ROOT / "module"
-META = yaml.safe_load((MODULE / "module.yaml").read_text())
-SCHEMA = json.loads((MODULE / "schema.json").read_text())
-FACTS = {"service_ip": "10.91.0.210", "wireguard_ip": "10.77.0.1"}
+MOD = ModuleUnderTest(ROOT)
+META = MOD.meta
+SCHEMA = MOD.schema
 SMTP = {"host": "smtp.example.net", "encryption": "starttls", "username": "sso@muster.de",
         "password": "secret:smtp_password", "sender": "Kanzlei <sso@muster.de>"}
-CONFIG = {
+CONFIG = MOD.defaults({
     "customer": {"id": "muster", "name": "Muster & Söhne", "timezone": "Europe/Berlin"},
     "domain": {"primary": "muster.de", "hostnames": {}},
     "access": {"wireguard": {"address": "10.77.0.1/24"}, "internal_networks": ["192.168.10.0/24", "fd00:1::/64"]},
@@ -33,99 +33,21 @@ CONFIG = {
     "proxy": {},
     "crowdsec": {},
     "vault": {"password_login": False, "log_level": "info"},
-}
-RULES = ("Notify=healthy", "HealthOnFailure=kill", "Restart=on-failure", "RestartSec=10s", "MemoryHigh=",
-         "MemoryMax=", "HealthCmd=")
+})
 
 
-def argon2id(value):
-    from argon2.low_level import Type, hash_secret
-    salt = hashlib.sha256(b"havora-argon2:" + value.encode()).digest()[:16]
-    return hash_secret(value.encode(), salt, time_cost=3, memory_cost=65540, parallelism=4, hash_len=32,
-                       type=Type.ID).decode()
-
-
-def split_sender(text):
-    """Wie havora.render.split_sender (havora-core 0.10.3)."""
-    match = re.fullmatch(r'\s*"?(.*?)"?\s*<([^<>]+)>\s*', text)
-    return (match.group(1).strip(), match.group(2).strip()) if match else ("", text.strip())
-
-
-def smtp_helper(config, module):
-    """Nachbau von smtp() aus havora-core 0.13.2 (Renderer._smtp). havora-mail
-    gilt als aktiv, wenn config den Abschnitt mail hat: Dann sendet das Modul
-    über Stalwart (Konto havora-smtp-<modul>), sonst direkt über smtp."""
-    def smtp(name=None):
-        primary = config["domain"]["primary"]
-        name = name or (META.get("smtp") or {}).get("name")
-        shared = config.get("smtp") or {}
-        local = "mail" in config and module != "mail"
-        if not shared and not local:
-            return None
-        if module in shared.get("senders", {}):
-            sender_name, address = split_sender(shared["senders"][module])
-        else:
-            sender_name, address = split_sender(shared.get("sender") or f"noreply@{primary}")
-            sender_name = name or sender_name
-        common = {"sender": f"{sender_name} <{address}>" if sender_name else address,
-                  "sender_name": sender_name, "sender_address": address}
-        if local:
-            return {"source": "mail", "local": True, "host": f"mail.{primary}", "port": 4587,
-                    "encryption": "starttls", "username": f"havora-smtp-{module}@{primary}",
-                    "password": f"geheim-smtp_{module}", **common}
-        encryption = shared.get("encryption", "starttls")
-        password = shared.get("password")
-        return {"source": "smtp", "local": False, "host": shared["host"],
-                "port": shared.get("port") or {"starttls": 587, "tls": 465, "none": 25}[encryption],
-                "encryption": encryption, "username": shared.get("username"),
-                "password": f"geheim-{password[7:]}" if password else None, **common}
-    return smtp
-
-
-def env(directory, config):
-    def hostname(name):
-        return f"{config['domain']['hostnames'].get(name, name)}.{config['domain']['primary']}"
-
-    e = jinja2.Environment(loader=jinja2.FileSystemLoader(str(directory)), undefined=jinja2.StrictUndefined,
-                           keep_trailing_newline=True, autoescape=False)
-    e.filters["ip"] = lambda v: str(ipaddress.ip_interface(v).ip)
-    e.filters["network"] = lambda v: str(ipaddress.ip_interface(v).network)
-    e.filters["argon2id"] = argon2id
-    e.globals.update(config=config, facts=FACTS, module=META, home="/srv/hv/vault", hostname=hostname,
-                     secret=lambda name: f"geheim-{name}", oidc_clients=[], ldap_accounts=[],
-                     smtp=smtp_helper(config, "vault"), smtp_local=lambda: "mail" in config,
-                     visibility=fake_visibility(config))
-    return e
-
-
-def fake_visibility(config):
-    """Nachbau von visibility() (havora-core >= 0.109.0): vault.web, Standard intern."""
-    def visibility(label):
-        assert label == "vault", label
-        return ((config.get("access") or {}).get("exposure") or {}).get("vault.web", "internal")
-    return visibility
-
-
-def render(name, config=None, quadlet=False):
-    return env(MODULE / ("quadlet" if quadlet else "templates"), config or CONFIG).get_template(name).render()
+def render(name, config=None, quadlet=False, **kwargs):
+    config = config or CONFIG
+    return MOD.quadlet(name, config, **kwargs) if quadlet else MOD.render(name, config, **kwargs)
 
 
 def condition(text, config):
-    return bool(env(MODULE, config).compile_expression(text)())
+    return MOD.condition(text, config)
 
 
-def environment(config=None):
+def environment(config=None, **kwargs):
     """vaultwarden.env als dict; prüft das Format von podman --env-file."""
-    values = {}
-    for line in render("vaultwarden.env.j2", config).splitlines():
-        if not line or line.startswith("#"):
-            continue
-        key, sep, value = line.partition("=")
-        assert sep and re.fullmatch(r"[A-Z][A-Z0-9_]*", key), line
-        assert key not in values, f"{key} doppelt"
-        assert value == value.strip() and not value.startswith(('"', "'")), line
-        values[key] = value
-    return values
+    return MOD.env_file("vaultwarden.env.j2", config or CONFIG, **kwargs)
 
 
 def configured(**vault):
@@ -135,35 +57,22 @@ def configured(**vault):
 
 
 def test_module_contract():
-    assert META["name"] == "vault" and META["package"] == "havora-vault" and META["tier"] == "base"
-    assert META["user"] == "hv-vault"
-    assert META["requires"] == ["host", "identity", "proxy"]
+    # module.yaml wie geschrieben (MOD.meta enthält die Standardwerte des Vertrags)
+    meta = yaml.safe_load((MODULE / "module.yaml").read_text())
+    assert meta["name"] == "vault" and meta["package"] == "havora-vault" and meta["tier"] == "base"
+    assert meta["user"] == "hv-vault"
+    assert meta["requires"] == ["host", "identity", "proxy"]
     # Namen nur unter exposure (ADR 0042)
-    assert "hostnames" not in META and "internal_hostnames" not in META
-    assert [(e["id"], e["class"], e["hostnames"]) for e in META["exposure"]] == [("web", "optional", ["vault"])]
-    datasets = {d["name"]: d.get("properties", {}) for d in META["datasets"]}
+    assert "hostnames" not in meta and "internal_hostnames" not in meta
+    assert [(e["id"], e["class"], e["hostnames"]) for e in meta["exposure"]] == [("web", "optional", ["vault"])]
+    datasets = {d["name"]: d.get("properties", {}) for d in meta["datasets"]}
     assert datasets == {"vault": {}, "vault/data": {"recordsize": "16K"}, "vault/files": {"recordsize": "1M"}}
-    assert META["secrets"] == [{"name": "vault_admin_token", "type": "token"}]
-    assert META["healthchecks"] == ["havora-vault-vaultwarden"]
-    for entry in META["files"]:
+    assert meta["secrets"] == [{"name": "vault_admin_token", "type": "token"}]
+    assert meta["healthchecks"] == ["havora-vault-vaultwarden"]
+    for entry in meta["files"]:
         assert (MODULE / "templates" / entry["template"]).is_file(), entry["template"]
-    templates = MODULE / "templates"
-    assert {e["template"] for e in META["files"]} == {str(p.relative_to(templates))
-                                                      for p in templates.rglob("*") if p.is_file()}
-    assert [q["file"] for q in META["quadlets"]] == ["havora-vault-vaultwarden.container"]
-    assert {p.name for p in (MODULE / "quadlet").iterdir()} == {"havora-vault-vaultwarden.container"}
-
-
-def test_module_yaml_against_core_schema_shape():
-    """Felder wie in schema/module.schema.json von havora-core 0.10 (ohne das private Repo)."""
-    allowed = {"name", "package", "tier", "user", "subids", "datasets", "requires", "publish", "hostnames", "exposure",
-               "oidc_clients", "databases", "smtp", "secrets", "healthchecks", "notices", "files", "quadlets", "enable", "status_checks", "portal"}
-    assert set(META) <= allowed
-    for notice in META["notices"]:
-        assert set(notice) == {"when", "path", "message"} and re.fullmatch(r"[a-z0-9_/-]+", notice["path"])
-    for entry in META["files"]:
-        assert set(entry) <= {"template", "dest", "mode", "owner", "when", "reload", "check", "daemon_reload",
-                              "restart"}
+    MOD.assert_layout()
+    assert [q["file"] for q in meta["quadlets"]] == ["havora-vault-vaultwarden.container"]
 
 
 def test_oidc_client():
@@ -171,7 +80,7 @@ def test_oidc_client():
     assert client["id"] == "vault"
     assert client["redirect_uris"] == ["https://{{ hostname('vault') }}/identity/connect/oidc-signin"]
     assert client["scopes"] == ["openid", "profile", "email"]
-    redirect = env(MODULE, CONFIG).from_string(client["redirect_uris"][0]).render()
+    redirect = MOD.expression(client["redirect_uris"][0], CONFIG)
     assert redirect == "https://vault.muster.de/identity/connect/oidc-signin"
 
 
@@ -193,17 +102,13 @@ def test_files_permissions():
 
 def quadlet():
     text = render("havora-vault-vaultwarden.container", quadlet=True)
-    parser = configparser.ConfigParser(strict=False, interpolation=None)
-    parser.optionxform = str
-    parser.read_string(text)
-    return parser, text
+    return quadlets.parse(text), text
 
 
 def test_quadlet_rules():
     q, text = quadlet()
+    quadlets.assert_rules(text)
     c, s = q["Container"], q["Service"]
-    for rule in RULES:
-        assert rule in text, f"{rule} fehlt"
     assert c["ContainerName"] == "havora-vault-vaultwarden"
     assert re.fullmatch(r"registry\.havora-it\.de/havora-vault/vaultwarden:\d+\.\d+", c["Image"])
     assert s["MemoryMax"] == "256M" and s["RestartSec"] == "10s"
@@ -286,26 +191,28 @@ def shared(**smtp):
     return config
 
 
-def test_smtp_via_stalwart():
+def test_smtp_via_stalwart(tmp_path):
     """Mit havora-mail: Submission von Stalwart über 127.0.0.1, Konto havora-smtp-vault."""
-    config = dict(shared(), mail={})
-    e = environment(config)
+    config = shared()
+    mail = MOD.mail_kwargs(config, tmp_path)
+    e = environment(config, **mail)
     assert e["SMTP_HOST"] == "mail.muster.de" and e["SMTP_PORT"] == "4587" and e["SMTP_SECURITY"] == "starttls"
     assert e["SMTP_USERNAME"] == "havora-smtp-vault@muster.de" and e["SMTP_PASSWORD"] == "geheim-smtp_vault"
     assert e["SMTP_FROM"] == "noreply@muster.de" and e["SMTP_FROM_NAME"] == "Passwortsafe"
-    assert "AddHost=mail.muster.de:169.254.1.3" in render("havora-vault-vaultwarden.container", config, quadlet=True)
+    assert "AddHost=mail.muster.de:169.254.1.3" in render("havora-vault-vaultwarden.container", config, quadlet=True,
+                                                          **mail)
     # auch ohne smtp (Stalwart stellt direkt zu)
-    config = dict(CONFIG, mail={})
+    config = copy.deepcopy(CONFIG)
     del config["smtp"]
-    assert environment(config)["SMTP_HOST"] == "mail.muster.de"
+    assert environment(config, **MOD.mail_kwargs(config, tmp_path))["SMTP_HOST"] == "mail.muster.de"
 
 
 def test_smtp_rejects_line_breaks():
-    with pytest.raises(jinja2.UndefinedError):
+    with pytest.raises(HavoraError, match="Zeilenumbruch"):
         environment(shared(username="a\nSSO_ONLY=false"))
 
 
-def test_without_relay_and_notices():
+def test_without_relay_and_notices(tmp_path):
     config = copy.deepcopy(CONFIG)
     del config["smtp"]
     assert not any(k.startswith("SMTP_") for k in environment(config))
@@ -314,7 +221,7 @@ def test_without_relay_and_notices():
     missing = notices["smtp"]["when"]
     assert condition(missing, config)
     assert not condition(missing, CONFIG)
-    assert not condition(missing, dict(config, mail={}))
+    assert not MOD.condition(missing, config, **MOD.mail_kwargs(config, tmp_path))
     assert condition(notices["vault/password_login"]["when"], configured(password_login=True))
     assert not condition(notices["vault/password_login"]["when"], CONFIG)
 

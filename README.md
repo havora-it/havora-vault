@@ -99,13 +99,15 @@ Ein Alter der Sicherung gibt es nicht: Das Modul sichert die SQLite nicht selbst
 
 ## Bauen und testen
 
+Gemeinsames Testkit aus havora-core (`havora-core-testkit`, ADR 0045), im Arbeitsbereich mit freehold-core daneben (nur auf pvebuild bzw. in der CI):
+
 ```
-tests/run-in-container.sh                 # SUITE=trixie (Standard)
-python3 tests/render.py <arbeitsbereich> <ausgabe>   # gegen das echte havora-core, identity, proxy, crowdsec
+sh ../freehold-core/testkit/run-in-container.sh .     # SUITE=trixie (Standard)
+PYTHONPATH=../freehold-core python3 -m havora_testkit.workspace .. . <ausgabe>   # mit identity, proxy, crowdsec aus dem Arbeitsbereich
 python3 ../freehold-ci/lint/quadlet-lint.py --dryrun module/quadlet
 ```
 
-**`tests/ci.sh`** (auch in der Forgejo-CI): Lint (shellcheck, pyflakes3, gitleaks), pytest (Modulvertrag, Schema, Umgebung, SMTP-Varianten, Route, Quadlet-Regeln), Paketbau, lintian, Installationstest. Danach folgt der Quadlet-Lint aus freehold-ci.
+Die Forgejo-CI ruft `module-test` aus freehold-ci: Lint (shellcheck, pyflakes3, gitleaks), pytest mit dem echten Renderer (Modulvertrag, Schema, Umgebung, SMTP-Varianten, Route, Quadlet-Regeln), Paketbau, lintian, Installationstest, Quadlet-Lint, Modulvertrag. Zusätzliche Pakete für die Tests stehen in `tests/ci-packages`.
 
 ### E2E auf der VM
 

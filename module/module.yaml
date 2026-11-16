@@ -6,7 +6,7 @@
 name: vault
 package: havora-vault
 # Minimalausstattung (ADR 0024)
-tier: base
+tier: standard
 user: hv-vault
 datasets:
   # Home: Umgebung (vaultwarden.env), Podman-Speicher (Image)

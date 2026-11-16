@@ -1,7 +1,7 @@
 """Modul vault: Vertrag, Schema, Templates und Quadlet.
 
 Rendert mit dem echten havora-core über das gemeinsame Testkit
-(havora_testkit aus freehold-core, ADR 0045): gleiche Globals, Filter und
+(havora_testkit aus freehold-core, ADR 0046): gleiche Globals, Filter und
 Fehler wie havora apply, ohne Nachbau im Repo.
 """
 import copy

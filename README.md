@@ -99,7 +99,7 @@ Ein Alter der Sicherung gibt es nicht: Das Modul sichert die SQLite nicht selbst
 
 ## Bauen und testen
 
-Gemeinsames Testkit aus havora-core (`havora-core-testkit`, ADR 0045), im Arbeitsbereich mit freehold-core daneben (nur auf pvebuild bzw. in der CI):
+Gemeinsames Testkit aus havora-core (`havora-core-testkit`, ADR 0046), im Arbeitsbereich mit freehold-core daneben (nur auf pvebuild bzw. in der CI):
 
 ```
 sh ../freehold-core/testkit/run-in-container.sh .     # SUITE=trixie (Standard)

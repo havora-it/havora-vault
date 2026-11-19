@@ -6,53 +6,33 @@ harte Links anlegen oder eigene Zustandsdateien unterschieben. Übernommen wird
 nur Zustand von root ohne Symlinks; der alte Ort verschwindet in jedem Fall.
 Nur als root aussagekräftig (CI-Container).
 """
-import importlib.machinery
-import importlib.util
 import json
 import os
 from pathlib import Path
 
 import pytest
 
+from havora_testkit import scripts
+from havora_testkit.scripts import ATTACKER, untouched
+
 SYNC = Path(__file__).resolve().parent.parent / 'module/bin/sync'
 NAME = 'locked.json'
-
-
-def patch(mod, monkeypatch, home, state):
-    monkeypatch.setattr(mod, "HOME", home)
-    monkeypatch.setattr(mod, "OLD_STATE", home / ".sync")
-    monkeypatch.setattr(mod, "STATE_DIR", state)
-
-
-ATTACKER = 65534  # nobody
-pytestmark = pytest.mark.skipif(os.geteuid() != 0, reason="Angriffstest braucht root (Container)")
+pytestmark = scripts.ROOT_ONLY
 
 
 @pytest.fixture
 def sync(tmp_path, monkeypatch):
-    loader = importlib.machinery.SourceFileLoader("sync_migrate", str(SYNC))
-    spec = importlib.util.spec_from_loader("sync_migrate", loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    home = tmp_path / "home"
-    home.mkdir()
-    os.chown(home, ATTACKER, ATTACKER)
-    patch(mod, monkeypatch, home, tmp_path / "state")
+    mod = scripts.load_script(SYNC, "sync_migrate")
+    home = scripts.attacker_home(tmp_path)
+    monkeypatch.setattr(mod, "HOME", home)
+    monkeypatch.setattr(mod, "OLD_STATE", home / ".sync")
+    monkeypatch.setattr(mod, "STATE_DIR", tmp_path / "state")
     return mod
 
 
 @pytest.fixture
 def victim(tmp_path):
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    v = outside / "victim"
-    v.write_text('"GEHEIM"')
-    return v
-
-
-def untouched(v):
-    st = v.stat()
-    return v.read_text() == '"GEHEIM"' and (st.st_uid, st.st_mode & 0o777, st.st_nlink) == (0, 0o644, 1)
+    return scripts.victim(tmp_path)
 
 
 def old_state(sync, files, owner=0):

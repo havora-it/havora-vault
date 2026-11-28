@@ -12,6 +12,7 @@
           "description": "true: Anmeldung auch mit E-Mail und Master-Passwort ohne SSO (dann ohne die 2FA von Authelia; validate und status warnen). Standard false: nur über SSO."
         },
         "log_level": {
+          "description": "Protokollstufe von Vaultwarden; debug nur zur Fehlersuche",
           "enum": [
             "error",
             "warn",

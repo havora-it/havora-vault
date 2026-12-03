@@ -651,3 +651,9 @@ def test_sync_units():
     assert META["enable"] == ["havora-vault-sync.timer"]
     timer = (ROOT / "debian" / "havora-vault.havora-vault-sync.timer").read_text()
     assert "OnUnitActiveSec=15min" in timer
+    # Kein start-limit-hit bei mehreren applies kurz hintereinander (Volllauf
+    # 03.12.2026); Wiederholungen gebremst ab 2 min, höchstens 15 min Abstand
+    service = (ROOT / "debian" / "havora-vault.havora-vault-sync.service").read_text()
+    assert "StartLimitIntervalSec=0\n" in service and "StartLimitBurst" not in service
+    for line in ("Restart=on-failure", "RestartSec=2min", "RestartSteps=3", "RestartMaxDelaySec=15min"):
+        assert f"\n{line}\n" in service

@@ -1,3 +1,13 @@
+havora-vault (0.10.3) unstable; urgency=medium
+
+  * havora-vault-sync.service ohne Startlimit (StartLimitIntervalSec=0
+    statt sechs Starts je Stunde): Mehrere applies kurz hintereinander
+    ließen den Dienst mit start-limit-hit scheitern (Volllauf 03.12.2026).
+    Wiederholungen nach Fehlschlag gebremst: ab 2 min, wachsend bis 15 min
+    (RestartSteps=3, RestartMaxDelaySec=15min).
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Thu, 03 Dec 2026 15:06:26 +0100
+
 havora-vault (0.10.2) unstable; urgency=medium
 
   * Schema: 1 Feld ohne description beschrieben (Feldreferenz im

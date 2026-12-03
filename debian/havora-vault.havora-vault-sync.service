@@ -4,8 +4,10 @@ After=havora-unlock.service
 # Nur mit entsperrten Daten (Home von hv-vault, AD)
 ConditionPathIsMountPoint=/srv/hv/vault
 ConditionPathExists=/var/lib/havora/secrets/vault_admin_token
-StartLimitIntervalSec=1h
-StartLimitBurst=6
+# Kein Startlimit (bis 0.10.2 sechs Starts je Stunde): Mehrere applies
+# kurz hintereinander, Timer und Wiederholungen ließen den Dienst sonst mit
+# start-limit-hit scheitern. Gebremst wird über RestartSteps unten
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
@@ -13,9 +15,12 @@ ExecStart=/usr/share/havora/modules/vault/bin/sync
 TimeoutStartSec=300
 # Gescheiterter Lauf (z. B. Vaultwarden startet gerade): nach zwei Minuten
 # noch einmal statt erst mit dem nächsten Timer-Lauf. Nicht schneller: Die
-# Admin-Seite lässt nur drei Anmeldungen in fünf Minuten zu
+# Admin-Seite lässt nur drei Anmeldungen in fünf Minuten zu. Scheitert er
+# weiter, wächst der Abstand bis 15 min (Takt des Timers)
 Restart=on-failure
 RestartSec=2min
+RestartSteps=3
+RestartMaxDelaySec=15min
 # Zustand von bin/sync (bis 0.7.1 unter /srv/hv/vault/.sync)
 StateDirectory=havora-vault
 StateDirectoryMode=0700

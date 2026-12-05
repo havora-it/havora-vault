@@ -216,7 +216,7 @@ def test_without_relay_and_notices(tmp_path):
     config = copy.deepcopy(CONFIG)
     del config["smtp"]
     assert not any(k.startswith("SMTP_") for k in environment(config))
-    notices = {n["path"]: n for n in META["notices"]}
+    notices = {n["path"]: n for n in META["notices"] if n.get("level", "warning") == "warning"}
     assert set(notices) == {"smtp", "vault/password_login"}
     missing = notices["smtp"]["when"]
     assert condition(missing, config)

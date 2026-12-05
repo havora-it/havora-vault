@@ -216,7 +216,7 @@ def test_without_relay_and_notices(tmp_path):
     config = copy.deepcopy(CONFIG)
     del config["smtp"]
     assert not any(k.startswith("SMTP_") for k in environment(config))
-    notices = {n["path"]: n for n in META["notices"]}
+    notices = {n["path"]: n for n in META["notices"] if n.get("level", "warning") == "warning"}
     assert set(notices) == {"smtp", "vault/password_login"}
     missing = notices["smtp"]["when"]
     assert condition(missing, config)
@@ -657,3 +657,15 @@ def test_sync_units():
     assert "StartLimitIntervalSec=0\n" in service and "StartLimitBurst" not in service
     for line in ("Restart=on-failure", "RestartSec=2min", "RestartSteps=3", "RestartMaxDelaySec=15min"):
         assert f"\n{line}\n" in service
+
+
+def test_notice_mail_off_explicit_or_missing():
+    """Fehlt smtp: WARNUNG mit Weg zum Verzicht; smtp: false: HINWEIS (Entscheidung 2026-12-05)."""
+    missing, declined = [n for n in META["notices"] if n["path"] == "smtp"]
+    config = dict(CONFIG)
+    config.pop("smtp")
+    config.pop("mail", None)
+    assert condition(missing["when"], config) and "havora smtp off" in missing["message"]
+    assert declined["level"] == "info" and not condition(declined["when"], config)
+    off = dict(config, smtp=False)
+    assert condition(declined["when"], off) and not condition(missing["when"], off)

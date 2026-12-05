@@ -66,13 +66,21 @@ status_checks:
 smtp:
   name: Passwortsafe
 notices:
-  - when: "smtp() is none"
+  # Mail aus (Entscheidung 2026-12-05): ausdrücklich (smtp: false) nur
+  # HINWEIS, sonst WARNUNG (fehlender Abschnitt kann ein Versehen sein)
+  - when: "smtp() is none and config.get('smtp') is not sameas false"
     path: smtp
     message: >-
-      kein SMTP-Relay angegeben: Der Passwortsafe verschickt keine Mails
-      (Einladungen in Organisationen, Notfallzugriff, Hinweise auf neue
-      Geräte). Relay im gemeinsamen Abschnitt smtp eintragen (oder
-      havora-mail aktivieren)
+      kein SMTP-Relay angegeben: Der Passwortsafe verschickt keine Mails (Einladungen in
+      Organisationen, Notfallzugriff, Hinweise auf neue Geräte). Relay im Abschnitt smtp
+      eintragen, havora-mail aktivieren oder ausdrücklich ohne Mail:
+      havora smtp off
+  - when: "smtp() is none and config.get('smtp') is sameas false"
+    path: smtp
+    level: info
+    message: >-
+      Mail aus (smtp: false): Der Passwortsafe verschickt keine Mails (Einladungen in
+      Organisationen, Notfallzugriff, Hinweise auf neue Geräte)
   - when: "config.vault.password_login"
     path: vault/password_login
     message: >-

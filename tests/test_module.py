@@ -16,6 +16,13 @@ import yaml
 from havora.errors import HavoraError
 from havora_testkit import ModuleUnderTest, quadlet as quadlets, require_api
 
+
+def core_at_least(control, minimum):
+    """Mindestversion von havora-core in debian/control mindestens minimum (robust gegen Anhebungen)."""
+    found = re.search(r"havora-core \(>= ([0-9.]+)\)", control)
+    return bool(found) and tuple(map(int, found.group(1).split("."))) >= tuple(map(int, minimum.split(".")))
+
+
 require_api(1)
 ROOT = Path(__file__).resolve().parent.parent
 MODULE = ROOT / "module"
@@ -381,7 +388,7 @@ def test_package_install_paths():
     install = (ROOT / "debian" / "havora-vault.install").read_text().split()
     assert install == ["module/*", "usr/share/havora/modules/vault"]
     control = (ROOT / "debian" / "control").read_text()
-    assert "python3-argon2" in control and "havora-core (>= 0.138.0)" in control
+    assert "python3-argon2" in control and core_at_least(control, "0.138.0")
 
 
 # --- havora status (module.yaml: status_checks) -------------------------------
@@ -442,7 +449,7 @@ def run_status(tmp_path, env_text="SSO_ENABLED=true\nSSO_ONLY=true\n", config=No
 def test_status_checks():
     assert META["status_checks"] == [{"run": "bin/status"}]
     assert STATUS.stat().st_mode & 0o111
-    assert "havora-core (>= 0.138.0)" in (ROOT / "debian" / "control").read_text()
+    assert core_at_least((ROOT / "debian" / "control").read_text(), "0.138.0")
 
 
 def test_status_ok(tmp_path):

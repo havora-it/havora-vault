@@ -106,6 +106,10 @@ portal:
     url: https://bitwarden.com/download/
     icon: download
     order: 40
+# Stufe für Neustarts (ADR 0058, havora-core >= 0.185.0): wann außerhalb des
+# Wartungsfensters neu gestartet werden darf.
+restart:
+  default: session
 files:
   # Einstellungen und Secrets (SSO-Client, Hash des Admin-Tokens, SMTP) als
   # Umgebung des Containers; Podman liest sie nur beim Start

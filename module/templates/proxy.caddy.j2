@@ -1,13 +1,13 @@
 # Von havora verwaltet (Modul vault) – nicht von Hand ändern.
 # Passwortsafe, Standard intern (exposure vault.web, ADR 0042), öffentlich
 # mit havora exposure set vault.web public. Die Admin-Seite /admin bleibt
-# immer intern: havora-only-internal (havora-proxy >= 0.24.0) mit denselben
-# Netzen wie havora-internal.
+# immer intern und nur für die Verwaltung: havora-only-admin (havora-proxy
+# >= 0.40.0, ADR 0056), Mitarbeiter-Geräte über WireGuard bekommen 403.
 {{ hostname('vault') }} {
 	import havora-{{ visibility('vault') }}
 	@vault_admin path /admin /admin/*
 	handle @vault_admin {
-		import havora-only-internal
+		import havora-only-admin
 		reverse_proxy 127.0.0.1:8222
 	}
 	handle {

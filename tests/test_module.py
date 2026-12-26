@@ -340,10 +340,12 @@ def test_proxy_route(visibility):
     route = render("proxy.caddy.j2", config)
     assert route.startswith("# Von havora verwaltet")
     assert f"vault.muster.de {{\n\timport havora-{visibility}\n" in route
-    # /admin immer intern, auch wenn der Dienst öffentlich ist (Baustein von havora-proxy >= 0.24.0)
+    # /admin immer intern und nur für die Verwaltung, auch wenn der Dienst öffentlich ist
+    # (havora-only-admin von havora-proxy >= 0.40.0, ADR 0056)
     assert "@vault_admin path /admin /admin/*" in route
     admin = route[route.index("handle @vault_admin {"):]
-    assert admin.index("import havora-only-internal") < admin.index("reverse_proxy 127.0.0.1:8222")
+    assert admin.index("import havora-only-admin") < admin.index("reverse_proxy 127.0.0.1:8222")
+    assert "havora-only-internal" not in route
     assert "remote_ip" not in route
     assert route.count("reverse_proxy 127.0.0.1:8222") == 2
     # Klammern ausgeglichen (Caddyfile)
